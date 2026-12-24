@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>줄줄이 산책</title>
-<meta name="claude:search" content="A playable 3D low-poly dog walking game prototype in Korean. Players hold a key per arm and leg to step over, spin and swing a physics leash that dogs keep tangling, alone or with 2 to 4 people sharing one body or walking side by side. A QWOP-like co-op physics party game in a sunny park.">
+<meta name="claude:search" content="A playable 3D low-poly dog walking game prototype in Korean. Players hold a key per arm and leg to step over, spin and swing a physics leash that dogs keep tangling, alone or with 2 to 4 people sharing one body or walking side by side. A QWOP-like, wobbly-bodied co-op physics party game in a sunny park.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
 <style>
@@ -61,6 +61,7 @@ legend{padding:0;margin-bottom:6px}
   <fieldset><legend>사람 수</legend><div class="seg" id="sP"></div></fieldset>
   <fieldset id="fM"><legend>같이 하는 방식</legend><div class="seg" id="sM"></div></fieldset>
   <fieldset><legend>한 사람당 강아지</legend><div class="seg" id="sD"></div></fieldset>
+  <fieldset><legend>몸 상태</legend><div class="seg" id="sH"></div></fieldset>
   <div id="keys"></div>
   <button id="go" type="submit">산책 나가기</button>
 </form></div>
@@ -76,12 +77,16 @@ const wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const TUNE={
   leash:3.0,        // 리드줄 길이(m)
   segs:22,          // 줄 마디 수
-  footSpeed:3.6, stride:1.0, lift:.62,
+  footSpeed:3.6, lift:.62,
   handSpeed:3.0, handReach:.75, handUp:2.15,
-  oneLegTime:4.5,   // 한 발로 버티는 시간(초)
-  goal:60,          // 공원까지 거리(m)
-  mischief:[5,9],   // 사고 치는 간격(초)
+  lean:2.2,         // 방향 입력이 몸을 기울이는 힘
+  fallAt:.6,        // 무게중심이 발에서 이만큼 벗어나면 꽈당(m)
+  goal:40,          // 공원까지 거리(m)
+  mischief:[3,6],   // 사고 치는 간격(초)
 };
+const BODY={ // tip: 넘어가는 힘, ankle: 발목으로 버티는 폭(m), hold: 두 발로 버티는 힘, foot: 발 반응, sway: 흔들림, spine: 상체 뻣뻣함
+  1:{tip:2.4,ankle:.12,hold:7,foot:10,sway:.18,spine:45},
+  2:{tip:4,ankle:.07,hold:4.5,foot:7,sway:.4,spine:28}};
 const LH=0,RH=1,LF=2,RF=3, LIMB=['왼손','오른손','왼발','오른발'];
 const COL=['#e8433f','#2f6fde','#8b46c9','#e07a00'];
 
@@ -161,7 +166,7 @@ class Leash{
   draw(){for(let i=0;i<TUNE.segs;i++){bone(this.mesh[i],this.p[i],this.p[i+1],.03);this.knot[i].position.copy(this.p[i+1])}}
 }
 let world=new T.Group();scene.add(world);
-const pairMem=new Map, _a=V(),_b=V();
+const pairMem=new Map, _a=V(),_b=V(),_q=new T.Quaternion();
 function ropes(dt){
   const S=6,h=dt/S,n=TUNE.segs,cols=[];
   for(const u of humans)cols.push(...u.cols);
@@ -212,9 +217,9 @@ function judge(l){
 /* ── 사람 ───────────────────────────────────────────────────────── */
 class Human{
   constructor(id,x,look){
-    this.id=id;this.x=x;this.z=2;this.h=0;this.bal=1;this.down=0;this.falls=0;this.swapped=false;this.sit=0;
-    this.feet=[-1,1].map(s=>({x:x+s*.17,z:2,y:0,up:false}));
-    this.hands=[-1,1].map(s=>({p:V(x+s*.36,.95,1.85),ox:s*.36,oz:-.15,up:false}));
+    this.id=id;this.x=x;this.z=2;this.h=0;this.bal=1;this.down=0;this.falls=0;this.swapped=false;this.vx=this.vz=this.lx=this.lz=this.air=0;this.fx=x;this.fz=2;this.hy=.92;this.tilt={x:0,z:0,vx:0,vz:0};this.hd={x:0,z:0,vx:0,vz:0};
+    this.feet=[-1,1].map(s=>({x:x+s*.17,z:2,y:0,vx:0,vz:0,up:false}));
+    this.hands=[-1,1].map(s=>({p:V(x+s*.36,.95,1.85),ox:s*.36,oz:-.15,v:V(),up:false}));
     this.cols=['L','R','T'].map(k=>({key:'h'+id+k,r:k=='T'?.17:.085,a:V(),b:V(),a0:V(),b0:V(),ca:V(),cb:V()}));
     const g=this.g=new T.Group();world.add(g);const [shirt,pants,hair,skin]=look;
     this.torso=new T.Group();g.add(this.torso);
@@ -226,58 +231,82 @@ class Human{
     this.limb=[...Array(8)].map((_,i)=>add(g,'cyl',i<2?shirt:i<4?skin:pants,0,0,0,.05));
     this.ends=[0,1,2,3].map(i=>i<2?add(g,'ico',skin,0,0,0,.075):add(g,'ico','#fff',0,0,0,.095,.07,.16));
     this.mark=add(world,'cone',COL[id],0,2.5,0,.1,.18,.1);this.mark.rotation.x=Math.PI;this.mark.visible=false;
-    this.pose(0);for(const c of this.cols){c.a0.copy(c.a);c.b0.copy(c.b)}}
+    this.pose();for(const c of this.cols){c.a0.copy(c.a);c.b0.copy(c.b)}}
   right(){return{x:Math.cos(this.h),z:Math.sin(this.h)}}
-  hip(i){const r=this.right(),s=i?.1:-.1;return V(this.x+r.x*s,.92,this.z+r.z*s)}
-  axis(i,y){const f=this.feet[i],k=clamp((y-f.y)/(.92-f.y),0,1);return{x:f.x+(this.x-f.x)*k,z:f.z+(this.z-f.z)*k}}
+  hip(i){const r=this.right(),s=i?.1:-.1;return V(this.x+r.x*s,this.hy,this.z+r.z*s)}
+  axis(i,y){const f=this.feet[i],k=clamp((y-f.y)/(this.hy-f.y+.01),0,1);return{x:f.x+(this.x-f.x)*k,z:f.z+(this.z-f.z)*k}}
   update(dt,inp){
-    const F=this.feet,down=this.down>0;if(down){this.down-=dt;if(this.down<=0)this.bal=1}
-    F.forEach((f,i)=>{const c=inp[i+2];f.up=c.on&&!down;const o=F[1-i];
-      if(f.up){f.x+=c.x*TUNE.footSpeed*dt;f.z+=c.z*TUNE.footSpeed*dt;
-        let dx=f.x-o.x,dz=f.z-o.z,d=Math.hypot(dx,dz)||.01,t=clamp(d,.2,TUNE.stride);f.x=o.x+dx/d*t;f.z=o.z+dz/d*t}
-      f.y+=((f.up?TUNE.lift:0)-f.y)*Math.min(1,dt*(f.up?13:16));if(!f.up&&f.y<.01)f.y=0;
+    const F=this.feet,B=BODY[cfg.hard],down=this.down>0;
+    if(down){this.down-=dt;if(this.down<=.4&&!this.rise){this.rise=true;const r=this.right();this.x=this.fx;this.z=this.fz;/* 마지막으로 제대로 섰던 자리 */F.forEach((f,i)=>{f.x=this.x+r.x*(i?.17:-.17);f.z=this.z+r.z*(i?.17:-.17)});this.vx=this.vz=0}}
+    // 발: 관성이 있어서 휙 던지듯 나가고, 디디면 그 자리에 박힌다
+    F.forEach((f,i)=>{const c=inp[i+2];f.up=c.on&&!down;const o=F[1-i],k=Math.min(1,dt*B.foot);
+      if(f.up){f.vx+=(c.x*TUNE.footSpeed+this.vx*.6-f.vx)*k;f.vz+=(c.z*TUNE.footSpeed+this.vz*.6-f.vz)*k;f.x+=f.vx*dt;f.z+=f.vz*dt;
+        const dx=f.x-o.x,dz=f.z-o.z,d=Math.hypot(dx,dz)||.01;if(d<.18){f.x=o.x+dx/d*.18;f.z=o.z+dz/d*.18}}
+      else f.vx=f.vz=0;
+      if(!down){const dx=f.x-this.x,dz=f.z-this.z,d=Math.hypot(dx,dz);if(d>.74){f.x=this.x+dx/d*.74;f.z=this.z+dz/d*.74}} // 다리 길이 한계
+      f.y+=((f.up?TUNE.lift:0)-f.y)*Math.min(1,dt*(f.up?11:16));if(!f.up&&f.y<.01)f.y=0;
       f.x=clamp(f.x,-4,4);f.z=clamp(f.z,Math.max(-TUNE.goal-3,Math.max(...humans.map(u=>u.z))-7),5); // 뒤처진 친구를 두고 가지 못한다
-      
       for(const p of poles){const dx=f.x-p.x,dz=f.z-p.z,d=Math.hypot(dx,dz);if(d<.26&&d>0){f.x=p.x+dx/d*.26;f.z=p.z+dz/d*.26}}});
-    // 균형: 한 발이면 천천히, 두 발 다 들면 순식간에 무너진다
-    const ups=F.filter(f=>f.up).length;
-    if(!down){this.bal+=ups==2?-dt/.35:ups==1?-dt/TUNE.oneLegTime:dt*1.6;this.bal=Math.min(1,this.bal);if(this.bal<=0)this.fall()}
+    // 무게중심: 딛고 있는 발 위에서 넘어지려는 역진자. 몸이 쏠리는 쪽에 발을 디뎌야 산다
+    const st=F.filter(f=>!f.up);
+    if(down){const k=Math.exp(-dt*4);this.vx*=k;this.vz*=k}
+    else{
+      let sx=this.x,sz=this.z,mx=this.x,mz=this.z;
+      if(st.length==2){const[a,b]=st,ex=b.x-a.x,ez=b.z-a.z,t=clamp(((this.x-a.x)*ex+(this.z-a.z)*ez)/(ex*ex+ez*ez+1e-6),0,1);sx=a.x+ex*t;sz=a.z+ez*t;mx=(a.x+b.x)/2;mz=(a.z+b.z)/2}
+      else if(st.length==1){sx=mx=st[0].x;sz=mz=st[0].z}
+      const dx=this.x-sx,dz=this.z-sz,d=Math.hypot(dx,dz);this.lx=dx;this.lz=dz;if(st.length==2&&d<.1&&Math.hypot(this.vx,this.vz)<.9){this.fx=sx;this.fz=sz}
+      let ax=0,az=0,damp=.6;
+      if(!st.length){this.air+=dt}else{this.air=0;
+        if(st.length==2&&d<.15){ax=(mx-this.x)*B.hold;az=(mz-this.z)*B.hold;damp=3}else{const g=B.tip*Math.max(0,1-B.ankle/(d+.001));ax=dx*g;az=dz*g}}
+      const q=inp.reduce((s,c)=>[s[0]+c.x,s[1]+c.z],[0,0]);ax+=q[0]/4*TUNE.lean;az+=q[1]/4*TUNE.lean; // 방향 입력 = 몸 기울이기
+      for(const h of this.hands)if(h.up){ax+=h.ox*.5;az+=h.oz*.5}                                 // 뻗은 팔의 무게
+      const n=time*1.7+this.id*9;ax+=Math.sin(n)*B.sway;az+=Math.sin(n*1.37+2)*B.sway;             // 가만있어도 흔들흔들
+      this.vx+=ax*dt;this.vz+=az*dt;const k=Math.exp(-dt*damp);this.vx*=k;this.vz*=k;
+      this.bal=clamp(1-d/TUNE.fallAt,0,1);if(d>TUNE.fallAt||this.air>.3)this.fall()}
+    this.x=clamp(this.x+this.vx*dt,-4.2,4.2);this.z+=this.vz*dt;
+    const far=st.reduce((m,f)=>Math.max(m,Math.hypot(f.x-this.x,f.z-this.z)),0);
+    const hy=down&&this.down>.4?.2:Math.min(.92,Math.sqrt(Math.max(.3,.94*.94-far*far))+.02);this.hy+=(hy-this.hy)*Math.min(1,dt*(down?9:14));
     // 몸 방향: 발이 엇갈리면 몸이 따라 돈다
     const fx=F[1].x-F[0].x,fz=F[1].z-F[0].z,r=this.right(),lat=fx*r.x+fz*r.z,to=wrapA(Math.atan2(fz,fx)-this.h);
-    if(lat<.12)this.h+=clamp(to,-1,1)*Math.min(1,dt*9);
-    const w=F[0].up==F[1].up?.5:F[0].up?.68:.32,k=Math.min(1,dt*12);
-    this.x+=(F[0].x*(1-w)+F[1].x*w-this.x)*k;this.z+=(F[0].z*(1-w)+F[1].z*w-this.z)*k;
-    // 손
-    const both=inp[0].on&&inp[1].on&&!down,rr=this.right();
-    this.hands.forEach((q,i)=>{const s=i?1:-1,bx=rr.x*s*.36+rr.z*.15,bz=rr.z*s*.36-rr.x*.15,c=inp[i];q.up=c.on&&!down;
+    if(lat<.12&&!down)this.h+=clamp(to,-1,1)*Math.min(1,dt*9);
+    // 상체와 머리: 골반에 늘어진 용수철처럼 한 박자 늦게 따라온다
+    const T2=this.tilt,hd=this.hd,L=Math.hypot(this.lx,this.lz)||1,fl=down&&this.down>.4;
+    const gx=fl?this.lx/L*4:this.lx*1.5-this.vx*.25,gz=fl?this.lz/L*4:this.lz*1.5-this.vz*.25;
+    T2.vx+=((gx-T2.x)*B.spine-T2.vx*5)*dt;T2.vz+=((gz-T2.z)*B.spine-T2.vz*5)*dt;T2.x+=T2.vx*dt;T2.z+=T2.vz*dt;
+    hd.vx+=((T2.x-hd.x)*70-hd.vx*4)*dt;hd.vz+=((T2.z-hd.z)*70-hd.vz*4)*dt;hd.x+=hd.vx*dt;hd.z+=hd.vz*dt;
+    // 손: 누르면 힘이 들어가고, 놓으면 축 늘어져 덜렁거린다
+    const both=inp[0].on&&inp[1].on&&!down,rr=this.right(),top=.55/Math.hypot(T2.x,1,T2.z);
+    this.hands.forEach((q,i)=>{const s=i?1:-1,bx=rr.x*s*.33+rr.z*.1,bz=rr.z*s*.33-rr.x*.1,c=inp[i];q.up=c.on&&!down;
       if(both){q.ox+=(s*.06*rr.x-q.ox)*dt*12;q.oz+=(s*.06*rr.z-q.oz)*dt*12}
       else if(q.up){q.ox+=c.x*TUNE.handSpeed*dt;q.oz+=c.z*TUNE.handSpeed*dt;const d=Math.hypot(q.ox,q.oz);if(d>TUNE.handReach){q.ox*=TUNE.handReach/d;q.oz*=TUNE.handReach/d}}
       else{q.ox+=(bx-q.ox)*Math.min(1,dt*9);q.oz+=(bz-q.oz)*Math.min(1,dt*9)}
-      const home=Math.hypot(q.ox-bx,q.oz-bz)<.16,y=q.up||!home?TUNE.handUp:.95;
-      q.p.x=this.x+q.ox;q.p.z=this.z+q.oz;q.p.y+=(y-q.p.y)*Math.min(1,dt*(q.up?14:8))});
-    if(both&&!this.swapped&&this.hands[0].p.distanceTo(this.hands[1].p)<.25){this.swapped=true;for(const l of leashes)if(l.human===this)l.hand=1-l.hand;beep(520,.08);say('줄을 바꿔 잡았어요')}
+      const home=Math.hypot(q.ox-bx,q.oz-bz)<.16,hi=!down&&(q.up||!home),y=fl?.15:(hi?TUNE.handUp:.8)+this.hy-.92;
+      const K=hi?110:38,D=hi?11:3.2,tx=this.x+q.ox+T2.x*top,tz=this.z+q.oz+T2.z*top,v=q.v,p=q.p;
+      v.x+=((tx-p.x)*K-v.x*D)*dt;v.y+=((y-p.y)*(hi?150:60)-v.y*(hi?15:8))*dt;v.z+=((tz-p.z)*K-v.z*D)*dt;p.addScaledVector(v,dt);
+      const ex=p.x-tx,ez=p.z-tz,e=Math.hypot(ex,ez);if(e>.4){p.x=tx+ex/e*.4;p.z=tz+ez/e*.4}if(p.y<.08)p.y=.08;
+      _a.set(this.x+T2.x*top,this.hy+top,this.z+T2.z*top);_b.subVectors(p,_a);if(_b.length()>1.02)p.copy(_a).add(_b.setLength(1.02))}); // 팔 길이 한계
+    if(both&&!this.swapped&&this.hands[0].p.distanceTo(this.hands[1].p)<.3){this.swapped=true;for(const l of leashes)if(l.human===this)l.hand=1-l.hand;beep(520,.08);say('줄을 바꿔 잡았어요')}
     if(!both)this.swapped=false;
-    this.pose(dt)}
-  fall(){this.down=1.7;this.falls++;stats.falls++;this.bal=0;beep(140,.3,'sawtooth');say('꽈당!')}
-  tug(dx,dz,f,dt){ // 줄이 당기면 딛고 있는 발이 끌려간다
-    const v=Math.min(1.3,f*7)*dt;for(const q of this.feet)if(!q.up){q.x+=dx*v;q.z+=dz*v}
-    if(this.down<=0&&f>.05){this.bal-=dt*Math.min(.7,f*2.4)*(this.feet.some(q=>q.up)?1.6:1)}}
-  pose(dt){
-    this.sit+=((this.down>.35?1:0)-this.sit)*Math.min(1,dt*10);
-    const r=this.right(),fw=V(r.z,0,-r.x),rt=V(r.x,0,r.z),s=this.sit;
+    this.pose()}
+  fall(){this.down=2;this.rise=false;this.air=0;this.falls++;stats.falls++;this.bal=0;beep(140,.3,'sawtooth');say('꽈당!')}
+  tug(dx,dz,f,dt,hand){ // 줄이 당기면 손부터 끌려가고, 몸이 쏠린다
+    const a=Math.min(8,f*70);this.vx+=dx*a*dt;this.vz+=dz*a*dt;const v=this.hands[hand].v;v.x+=dx*a*3*dt;v.z+=dz*a*3*dt;
+    const s=Math.min(1.1,f*5)*dt;for(const q of this.feet)if(!q.up){q.x+=dx*s;q.z+=dz*s}}
+  pose(){
+    const r=this.right(),fw=V(r.z,0,-r.x),rt=V(r.x,0,r.z),t=this.tilt,hy=this.hy;
     for(let i=0;i<2;i++){const c=this.cols[i],f=this.feet[i];c.a.set(f.x,f.y+.05,f.z);c.b.copy(this.hip(i))}
-    this.cols[2].a.set(this.x,.98,this.z);this.cols[2].b.set(this.x,1.64,this.z);
-    const wob=(1-this.bal)*Math.sin(performance.now()/70)*.16*(this.down>0?0:1);
-    this.torso.position.set(this.x-fw.x*.3*s,.95-.72*s,this.z-fw.z*.3*s);this.torso.rotation.set(0,-this.h,wob,'YXZ');this.torso.rotateX(s*.25);
-    this.torso.updateMatrixWorld();this.head.rotation.z=-wob*1.5;
+    const up=V(t.x,1,t.z).normalize(),stand=this.down>0?V(0,1,0):up;
+    this.cols[2].a.set(this.x,hy+.06,this.z);this.cols[2].b.copy(this.cols[2].a).addScaledVector(stand,.66);
+    this.torso.position.set(this.x,hy+.03,this.z);this.torso.quaternion.setFromUnitVectors(UP,up).multiply(_q.setFromAxisAngle(UP,-this.h));this.torso.updateMatrixWorld();
+    const bx=clamp(this.hd.x-t.x,-.8,.8),bz=clamp(this.hd.z-t.z,-.8,.8);this.head.rotation.set(-(bx*fw.x+bz*fw.z)*1.6,0,-(bx*rt.x+bz*rt.z)*1.6);
     for(let i=0;i<2;i++){const sg=i?1:-1;
-      const sh=this.torso.localToWorld(V(sg*.22,.5,0)),hd=this.hands[i].p.clone();if(s>.05)hd.y-=s*.5;
+      const sh=this.torso.localToWorld(V(sg*.22,.5,0)),hd=this.hands[i].p.clone(),w=hd.clone().sub(sh);if(w.length()>.95)hd.copy(sh).add(w.setLength(.95));
       const el=joint(sh,hd,.42,.42,rt.clone().multiplyScalar(sg).addScaledVector(fw,-.6).setY(-.3));
       bone(this.limb[i],sh,el,.055);bone(this.limb[2+i],el,hd,.042);this.ends[i].position.copy(hd);
-      const hp=this.torso.localToWorld(V(sg*.1,-.03,0)),f=this.feet[i],an=V(f.x+fw.x*.45*s,f.y+.09,f.z+fw.z*.45*s);
-      const kn=joint(hp,an,.47,.47,fw.clone().addScaledVector(rt,sg*.35));
+      const hp=this.torso.localToWorld(V(sg*.1,-.03,0)),f=this.feet[i],an=V(f.x,f.y+.09,f.z);
+      const kn=joint(hp,an,.47,.47,fw.clone().addScaledVector(rt,sg*.35).setY(this.down>.4?.8:0));
       bone(this.limb[4+i],hp,kn,.075);bone(this.limb[6+i],kn,an,.055);
-      const sh2=this.ends[2+i];sh2.position.set(an.x+fw.x*.05,an.y-.03,an.z+fw.z*.05);sh2.rotation.set(s*1.1,-this.h,0,'YXZ')}
+      const sh2=this.ends[2+i];sh2.position.set(an.x+fw.x*.05,an.y-.03,an.z+fw.z*.05);sh2.rotation.set(f.up?-.5:0,-this.h,0,'YXZ')}
     this.mark.position.set(this.x,2.45+Math.sin(performance.now()/300)*.05,this.z)}
 }
 
@@ -374,7 +403,7 @@ function beep(f,t,type='triangle',to=f*1.4){try{if(!ac)return;const o=ac.createO
 const bark=d=>{const f=420/d.b.s;beep(f,.09,'square',f*.55);setTimeout(()=>beep(f,.09,'square',f*.55),150)};
 
 /* ── 게임 진행 ─────────────────────────────────────────────────── */
-let humans=[],dogs=[],leashes=[],cfg={n:1,mode:'each',dogs:1},play=false,time=0,stats={},tip='',tipT=0,callT=0,tangle=0,clean=0;
+let humans=[],dogs=[],leashes=[],cfg={n:1,mode:'each',dogs:1,hard:1},play=false,time=0,stats={},tip='',tipT=0,callT=0,tangle=0,clean=0;
 const LOOK=[['#ffd84d','#31506b','#4a2f27','#f4c49a'],['#ff8fa3','#fff1da','#2b2140','#e8b088'],['#6fc7c0','#5b3a2c','#c9632f','#f4c49a'],['#b58be0','#2b2140','#2b2140','#c98a5e']];
 const say=(s,t=1.6)=>{tip=s;tipT=t};
 function setup(){
@@ -391,7 +420,7 @@ function step(dt){
   time+=dt;callT-=dt;tipT-=dt;const inp=limbs();
   humans.forEach((u,i)=>u.update(dt,inp[i]));dogs.forEach(d=>d.update(dt));ropes(dt);
   for(const l of leashes){judge(l);const f=l.stretch-1.03;
-    if(f>0){const a=l.p[0],b=l.p[1],d=Math.hypot(b.x-a.x,b.z-a.z)||1;l.human.tug((b.x-a.x)/d,(b.z-a.z)/d,f,dt)}
+    if(f>0){const a=l.p[0],b=l.p[1],d=Math.hypot(b.x-a.x,b.z-a.z)||1;l.human.tug((b.x-a.x)/d,(b.z-a.z)/d,f,dt,l.hand)}
     l.over=l.stretch>1.55?l.over+dt:0;if(l.over>.5){l.reset();time+=10;say('줄이 손에서 빠져서 다시 잡았어요 +10초',2.2)}}
   const n=leashes.reduce((s,l)=>s+l.wraps.length,0);
   if(n){tangle+=dt;clean=0}else if(tangle>.6){clean+=dt;if(clean>.35){stats.un++;tangle=0;for(const d of dogs)d.happy=1.2;say('풀었다!');beep(620,.12);setTimeout(()=>beep(930,.2),110)}}else tangle=0;
@@ -399,15 +428,15 @@ function step(dt){
 const who=u=>humans.length>1?(u.id+1)+'번 ':'';
 function hint(){
   if(tipT>0)return tip;
-  const lazy=humans.find(u=>u.down<=0&&u.bal<.45);if(lazy)return who(lazy)+'넘어지겠어요! 두 발을 디디세요';
+  const lazy=humans.find(u=>u.down<=0&&u.bal<.4);if(lazy)return who(lazy)+'쏠려요! 기우는 쪽에 발을 디디세요';
   for(const l of leashes)for(const w of l.wraps){
     if(w.k=='leg')return who(w.u)+(w.i?'오른':'왼')+'다리에 걸렸어요. '+(w.i?'오른':'왼')+'발을 들어 줄을 넘으세요';
     if(w.k=='body')return w.u===l.human?who(w.u)+LIMB[l.hand]+'을 들고 머리 위로 '+(w.w>0?'시계':'반시계')+' 방향으로 돌리세요':who(w.u)+'몸에 '+who(l.human)+'줄이 걸렸어요. '+who(l.human)+'이 한 바퀴 돌아주세요';
     if(w.k=='pole')return'가로등에 걸렸어요. '+(w.w>0?'시계':'반시계')+' 방향으로 돌아가세요';
     if(w.k=='rope')return l.human===w.m.human?'두 줄이 꼬였어요. 양손을 같이 들어 줄을 바꿔 잡으세요':'줄끼리 꼬였어요. 서로 자리를 바꾸세요'}
-  if(time<9&&cfg.n<3)return humans[0].z>.6?'발 버튼을 누른 채 방향을 넣고, 놓으면 디뎌요. 왼발 오른발 번갈아!':'';
+  if(time<9&&cfg.n<3)return humans[0].z>.6?'방향으로 몸을 기울이고, 쏠리는 쪽에 발을 내디디세요. 왼발 오른발 번갈아!':'';
   return''}
-function finish(){play=false;const best=cfg.n+cfg.mode+cfg.dogs,t=fmt(time);let rec='';try{const k='leash-best-'+best,o=+localStorage[k]||1e9;if(time<o){localStorage[k]=time;rec=' 새 기록!'}else rec=' 최고 기록 '+fmt(o)+'.'}catch{}
+function finish(){play=false;const best='b'+cfg.hard+cfg.n+cfg.mode+cfg.dogs,t=fmt(time);let rec='';try{const k='leash-best-'+best,o=+localStorage[k]||1e9;if(time<o){localStorage[k]=time;rec=' 새 기록!'}else rec=' 최고 기록 '+fmt(o)+'.'}catch{}
   $('#msg').textContent=`공원 도착! ${t}.${rec} 줄 풀기 ${stats.un}번, 꽈당 ${stats.falls}번, 냄새 맡기 ${stats.sniff}번.`;$('#go').textContent='한 번 더';show(true);[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.2,'triangle',f),i*120))}
 const fmt=t=>(t/60|0)+':'+String(t%60|0).padStart(2,'0');
 
@@ -423,7 +452,7 @@ function drawPads(){
 function show(menu){$('#menu').hidden=!menu;$('#top').hidden=menu;padBox.hidden=menu;stick.classList.toggle('live',!menu);down.clear();touch.x=touch.z=0;touch.b.fill(0)}
 function menu(){
   const seg=(id,opts,key)=>{$(id).innerHTML=opts.map(([v,t])=>`<button type="button" data-v="${v}" aria-pressed="${cfg[key]==v}">${t}</button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{cfg[key]=key=='mode'?b.dataset.v:+b.dataset.v;menu();setup()})};
-  seg('#sP',[[1,'1명'],[2,'2명'],[3,'3명'],[4,'4명']],'n');seg('#sM',[['each','각자 산책'],['one','한 몸 나눠 조종']],'mode');seg('#sD',[[1,'1마리'],[2,'2마리']],'dogs');
+  seg('#sP',[[1,'1명'],[2,'2명'],[3,'3명'],[4,'4명']],'n');seg('#sM',[['each','각자 산책'],['one','한 몸 나눠 조종']],'mode');seg('#sD',[[1,'1마리'],[2,'2마리']],'dogs');seg('#sH',[[1,'흐물흐물'],[2,'완전 흐물흐물']],'hard');
   $('#fM').hidden=cfg.n==1;if(cfg.n==1)cfg.mode='each';
   $('#keys').innerHTML=[...Array(cfg.n)].map((_,i)=>{const k=kbOf(i);return`<div>${cfg.n>1?i+1+'번 ('+role(i)+'): ':''}${k?`${k.dn} 방향, ${k.n[0]} ${k.n[1]} 손, ${k.n[2]} ${k.n[3]} 발`:'게임패드 필요. 왼쪽 스틱, LB RB 손, LT RT 발'}</div>`}).join('')+'<div>스페이스: 강아지 부르기 · 양손 같이: 줄 바꿔 잡기 · Backspace: 줄 다시 잡기(+10초)</div>'}
 $('#menu form').onsubmit=e=>{e.preventDefault();try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch{}setup();drawPads();show(false);play=true;document.activeElement?.blur()};
@@ -450,7 +479,7 @@ function frame(now){
   const h=play?hint():'';if(h!==hintOld){hintOld=h;hintEl.innerHTML='';if(h){const b=document.createElement('b');b.textContent=h;hintEl.append(b)}}
   R.render(scene,cam)}
 menu();show(true);setup();requestAnimationFrame(frame);
-if(location.hash=='#debug')window.dbg={get s(){return{humans,dogs,leashes,stats,time,play,cfg}},step,down,TUNE,Math};
+if(location.hash=='#debug')window.dbg={get s(){return{humans,dogs,leashes,stats,time,play,cfg}},step,down,TUNE,BODY};
 }
 </script>
 </body>
