@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>줄줄이 산책</title>
+<meta name="claude:search" content="A playable 3D low-poly dog walking game prototype in Korean. Players hold a key per arm and leg to step over, spin and swing a physics leash that dogs keep tangling, alone or with 2 to 4 people sharing one body or walking side by side. A QWOP-like co-op physics party game in a sunny park.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<style>
+:root{color-scheme:light;--ink:#2b2140;--paper:#fff6e3;--red:#e8433f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}p,#hint b{word-break:keep-all}
+body{background:#ffd49a;color:var(--ink);font:17px/1.45 Jua,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px}
+button:focus-visible{outline:4px solid #2b2140;outline-offset:2px}
+[hidden]{display:none!important}
+#menu{position:fixed;inset:0;overflow:auto;display:flex;padding:20px max(20px,4vw)}
+#menu form{margin:auto 0;width:min(430px,100%);background:var(--paper);border-radius:28px;padding:26px 26px 24px;box-shadow:0 10px 0 #2b214033}
+h1{font-size:46px;line-height:1.05;margin:0 0 8px;font-weight:400}
+p{margin:0 0 16px}
+fieldset{border:0;padding:0;margin:0 0 14px}
+legend{padding:0;margin-bottom:6px}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;background:#f3dfb8;border-radius:14px;padding:6px 8px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+#keys{font-size:15px;background:#ffe9bd;border-radius:14px;padding:10px 14px;margin-bottom:16px}
+#keys div+div{margin-top:4px}
+#go{width:100%;background:var(--red);color:#fff;font-size:24px;border-radius:18px;padding:12px;box-shadow:0 5px 0 #a92a2c}
+#go:active{transform:translateY(4px);box-shadow:0 1px 0 #a92a2c}
+#top{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:10px;align-items:center;pointer-events:none}
+#top>*{background:var(--paper);border-radius:14px;padding:6px 14px;min-height:44px;display:flex;align-items:center}
+#bar{flex:1;max-width:420px;gap:10px}
+#bar span{flex:1;height:12px;border-radius:9px;background:#ecd6a6;overflow:hidden}
+#bar i{display:block;height:100%;background:var(--red);width:0}
+#top button{pointer-events:auto}#call{margin-left:auto;background:var(--red)!important;color:#fff}
+#pads.many{justify-content:center;gap:8px}#pads.many .pad{width:156px}#pads.many .pad button{min-height:44px;font-size:13px}
+@media(max-width:480px){#bar{font-size:0;gap:0}#top{gap:6px}#top button{white-space:nowrap;padding:6px 12px}}
+#hint{position:fixed;top:68px;left:12px;right:12px;text-align:center;pointer-events:none}
+#hint b{display:inline-block;font-weight:400;font-size:20px;background:var(--ink);color:#fff;border-radius:16px;padding:8px 18px}
+#pads{position:fixed;left:12px;right:12px;bottom:12px;display:flex;justify-content:flex-end;gap:14px;flex-wrap:wrap;pointer-events:none}
+.pad{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#fff6e3e8;border-radius:20px;padding:8px;width:176px}
+.pad small{grid-column:1/3;font-size:14px;text-align:center}
+.pad button{pointer-events:auto;touch-action:none;background:#f3dfb8;border-radius:12px;font-size:15px;line-height:1.15;padding:4px;min-height:52px}
+.pad button.on{background:var(--c);color:#fff}
+.pad .bal{grid-column:1/3;height:8px;border-radius:9px;background:#ecd6a6;overflow:hidden}
+.pad .bal i{display:block;height:100%;background:#2b2140}
+#stick{position:fixed;left:18px;bottom:22px;width:132px;height:132px;border-radius:50%;background:#fff6e3b0;touch-action:none;display:none}
+#stick i{position:absolute;left:38px;top:38px;width:56px;height:56px;border-radius:50%;background:var(--ink)}
+@media(pointer:coarse){#stick.live{display:block}}
+</style>
+</head>
+<body>
+<div id="top" hidden><div id="bar">공원까지<span><i></i></span></div><div id="time">0:00</div><button id="call">부르기</button><button id="quit">메뉴</button></div>
+<div id="hint"></div>
+<div id="stick"><i></i></div>
+<div id="pads"></div>
+<div id="menu"><form>
+  <h1>줄줄이 산책</h1>
+  <p id="msg">강아지가 줄을 감으면, 팔다리를 하나씩 움직여 춤추듯 풀고 공원까지 가세요.</p>
+  <fieldset><legend>사람 수</legend><div class="seg" id="sP"></div></fieldset>
+  <fieldset id="fM"><legend>같이 하는 방식</legend><div class="seg" id="sM"></div></fieldset>
+  <fieldset><legend>한 사람당 강아지</legend><div class="seg" id="sD"></div></fieldset>
+  <div id="keys"></div>
+  <button id="go" type="submit">산책 나가기</button>
+</form></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+'use strict';
+const $=s=>document.querySelector(s), T=THREE, V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), rnd=(a,b)=>a+Math.random()*(b-a), TAU=Math.PI*2;
+const wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
+
+/* ── 조절값: 게임 느낌은 여기서 바꾸면 됩니다 ───────────────────────── */
+const TUNE={
+  leash:3.0,        // 리드줄 길이(m)
+  segs:22,          // 줄 마디 수
+  footSpeed:3.6, stride:1.0, lift:.62,
+  handSpeed:3.0, handReach:.75, handUp:2.15,
+  oneLegTime:4.5,   // 한 발로 버티는 시간(초)
+  goal:60,          // 공원까지 거리(m)
+  mischief:[5,9],   // 사고 치는 간격(초)
+};
+const LH=0,RH=1,LF=2,RF=3, LIMB=['왼손','오른손','왼발','오른발'];
+const COL=['#e8433f','#2f6fde','#8b46c9','#e07a00'];
+
+/* ── 장면 ───────────────────────────────────────────────────────── */
+const R=new T.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2)); R.shadowMap.enabled=true; R.outputEncoding=T.sRGBEncoding;
+document.body.prepend(R.domElement);
+const scene=new T.Scene(); scene.background=new T.Color('#ffd49a'); scene.fog=new T.Fog('#ffd49a',18,46);
+const cam=new T.PerspectiveCamera(42,1,.1,120);
+scene.add(new T.HemisphereLight('#fff3dc','#7a9a5a',.62));
+const sun=new T.DirectionalLight('#fff0cf',.6); sun.castShadow=true; sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,far:40}); sun.shadow.bias=-.002;
+scene.add(sun,sun.target);
+const mats={}, mat=c=>mats[c]||(mats[c]=new T.MeshLambertMaterial({color:new T.Color(c).convertSRGBToLinear(),flatShading:true}));
+const G={ico:new T.IcosahedronGeometry(1,1),cyl:new T.CylinderGeometry(1,1,1,7),cone:new T.ConeGeometry(1,1,7),box:new T.BoxGeometry(1,1,1)};
+function add(p,g,c,x,y,z,sx,sy,sz){const m=new T.Mesh(G[g],mat(c));m.position.set(x,y,z);m.scale.set(sx,sy??sx,sz??sx);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+const UP=V(0,1,0), _d=V();
+function bone(m,a,b,r){_d.subVectors(b,a);const l=_d.length()||1e-4;m.position.addVectors(a,b).multiplyScalar(.5);m.scale.set(r,l,r);m.quaternion.setFromUnitVectors(UP,_d.divideScalar(l))}
+function joint(a,b,l1,l2,pole){ // 두 마디 관절의 가운데 점
+  const d=b.clone().sub(a),L=clamp(d.length(),.05,l1+l2-.001);d.normalize();
+  const x=(l1*l1-l2*l2+L*L)/(2*L),h=Math.sqrt(Math.max(0,l1*l1-x*x));
+  const p=pole.clone().addScaledVector(d,-pole.dot(d)).normalize();
+  return a.clone().addScaledVector(d,x).addScaledVector(p,h)}
+
+/* ── 공원 길 ─────────────────────────────────────────────────────── */
+const poles=[], smells=[];
+{
+  const w=new T.Group();scene.add(w);
+  const slab=(c,x,y,z,sx,sz)=>{const m=add(w,'box',c,x,y-.05,z,sx,.1,sz);m.castShadow=false};
+  slab('#86bf62',0,-.02,-30,90,130); slab('#f0cf9c',0,0,-28,6.4,84);
+  for(let z=10;z>-68;z-=2)slab('#dfb87f',0,.006,z,6.4,.08);
+  for(const s of[-1,1])slab('#fff1d2',s*3.3,.03,-28,.22,84);
+  let q=7;const r=()=>(q=(q*16807)%2147483647)/2147483647;
+  for(let i=0;i<70;i++){const s=i%2?1:-1,x=s*(4.6+r()*13),z=12-r()*90,h=1.4+r()*1.6;
+    add(w,'cyl','#8a5a3b',x,h/2,z,.14,h,.14);
+    if(r()<.4)for(let k=0;k<3;k++)add(w,'cone','#3f8f5b',x,h*.7+k*.75,z,1.15-k*.28,1.2,1.15-k*.28);
+    else{const c=['#5aa84f','#f08a4b','#e9b03a','#6fb552'][i%4];add(w,'ico',c,x,h+.6,z,1.1+r()*.4);add(w,'ico',c,x+.7,h+.2,z+.2,.7)}}
+  for(let i=0;i<60;i++){const s=i%2?1:-1;add(w,'ico',['#fff','#ff8fa3','#ffd84d'][i%3],s*(3.7+r()*3),.08,8-r()*74,.07)}
+  for(let i=0;i<7;i++){const x=[-1.7,1.6,.1,-1.5,1.8,-.3,1.5][i],z=-7-i*7.6;
+    poles.push({x,z});add(w,'cyl','#31506b',x,1.4,z,.07,2.8,.07);add(w,'cyl','#31506b',x,.12,z,.17,.24,.17);add(w,'ico','#fff3b8',x,2.95,z,.24)}
+  for(let i=0;i<9;i++){const x=i%2?2.5:-2.5,z=-3.5-i*6.2;
+    if(i%3){add(w,'ico','#4f9d4a',x,.18,z,.42,.3,.42);add(w,'ico','#ff8fa3',x+.1,.45,z+.1,.09)}
+    else{add(w,'cyl','#e8433f',x,.3,z,.15,.6,.15);add(w,'ico','#e8433f',x,.62,z,.17);add(w,'cyl','#ffd84d',x,.38,z,.2,.12,.2)}
+    smells.push({x,z,used:new Set})}
+  const gz=-TUNE.goal;for(const s of[-1,1]){add(w,'cyl','#e8433f',s*3.1,1.6,gz,.18,3.2,.18);add(w,'ico','#ffd84d',s*3.1,3.35,gz,.32)}
+  add(w,'box','#e8433f',0,3.1,gz,6.4,.7,.2);
+  const c=document.createElement('canvas');c.width=1024;c.height=112;const x=c.getContext('2d');
+  const sign=new T.Mesh(new T.PlaneGeometry(6.2,.68),new T.MeshBasicMaterial({transparent:true}));sign.position.set(0,3.1,gz+.11);w.add(sign);
+  const paint=()=>{x.clearRect(0,0,1024,112);x.fillStyle='#fff6e3';x.font='84px Jua,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('강아지 공원',512,60);sign.material.map=new T.CanvasTexture(c);sign.material.needsUpdate=true};
+  paint();document.fonts?.load('84px Jua','강').then(paint).catch(()=>{});
+}
+
+/* ── 리드줄 물리 (위치 기반 + 통과 방지) ───────────────────────────── */
+// 두 선분의 가장 가까운 점: 결과는 ss
+const ss={s:0,t:0,x:0,y:0,z:0,d:0};
+function closest(a,b,c,d){
+  const ux=b.x-a.x,uy=b.y-a.y,uz=b.z-a.z,vx=d.x-c.x,vy=d.y-c.y,vz=d.z-c.z,wx=a.x-c.x,wy=a.y-c.y,wz=a.z-c.z;
+  const A=ux*ux+uy*uy+uz*uz+1e-9,E=vx*vx+vy*vy+vz*vz+1e-9,F=vx*wx+vy*wy+vz*wz,C=ux*wx+uy*wy+uz*wz,B=ux*vx+uy*vy+uz*vz,D=A*E-B*B;
+  let s=D>1e-9?clamp((B*F-C*E)/D,0,1):0,t=(B*s+F)/E;
+  if(t<0){t=0;s=clamp(-C/A,0,1)}else if(t>1){t=1;s=clamp((B-C)/A,0,1)}
+  ss.s=s;ss.t=t;ss.x=wx+ux*s-vx*t;ss.y=wy+uy*s-vy*t;ss.z=wz+uz*s-vz*t;ss.d=Math.hypot(ss.x,ss.y,ss.z)||1e-6}
+// 직전에 어느 쪽에 있었는지 기억해서, 순간적으로 뚫고 지나가도 원래 쪽으로 밀어낸다
+function contact(mem,k,r){
+  let nx=ss.x/ss.d,ny=ss.y/ss.d,nz=ss.z/ss.d,d=ss.d;
+  if(d>.45){mem[k+3]=0;return 0}
+  if(mem[k+3]&&nx*mem[k]+ny*mem[k+1]+nz*mem[k+2]<-.2){nx=-nx;ny=-ny;nz=-nz;d=-d}
+  else{mem[k]=nx;mem[k+1]=ny;mem[k+2]=nz;mem[k+3]=1}
+  ss.x=nx;ss.y=ny;ss.z=nz;return Math.min(r-d,.12)}
+class Leash{
+  constructor(dog,human,hand,color){
+    Object.assign(this,{dog,human,hand,color,stretch:1,wraps:[],over:0});const n=TUNE.segs;
+    this.p=[...Array(n+1)].map(()=>V());this.o=this.p.map(()=>V());this.rest=TUNE.leash/n;this.mem=new Map;
+    this.mesh=[...Array(n)].map(()=>add(world,'cyl',color,0,0,0,.03));
+    this.knot=[...Array(n)].map(()=>add(world,'ico',color,0,0,0,.032));this.reset()}
+  reset(){const a=this.human.hands[this.hand].p,b=this.dog.collar;this.p.forEach((p,i)=>{p.lerpVectors(a,b,i/TUNE.segs);p.y-=Math.sin(i/TUNE.segs*Math.PI)*.35;p.y=Math.max(p.y,.04);this.o[i].copy(p)});this.mem.clear();this.a0=a.clone();this.b0=b.clone();this.over=0}
+  bank(key){let m=this.mem.get(key);if(!m)this.mem.set(key,m=new Float32Array(TUNE.segs*4));return m}
+  draw(){for(let i=0;i<TUNE.segs;i++){bone(this.mesh[i],this.p[i],this.p[i+1],.03);this.knot[i].position.copy(this.p[i+1])}}
+}
+let world=new T.Group();scene.add(world);
+const pairMem=new Map, _a=V(),_b=V();
+function ropes(dt){
+  const S=6,h=dt/S,n=TUNE.segs,cols=[];
+  for(const u of humans)cols.push(...u.cols);
+  for(let i=0;i<poles.length;i++){const p=poles[i];if(leashes.some(l=>Math.abs(l.dog.z-p.z)<4||Math.abs(l.human.z-p.z)<4))cols.push(p.col||(p.col=staticCol('p'+i,p)))}
+  for(let k=1;k<=S;k++){
+    const f=k/S;
+    for(const c of cols){c.ca.lerpVectors(c.a0,c.a,f);c.cb.lerpVectors(c.b0,c.b,f)}
+    for(const l of leashes){
+      for(let i=1;i<n;i++){const p=l.p[i],o=l.o[i],x=p.x,y=p.y,z=p.z;p.x+=(x-o.x)*.975;p.y+=(y-o.y)*.975-9.8*h*h;p.z+=(z-o.z)*.975;o.set(x,y,z)}
+      l.p[0].lerpVectors(l.a0,l.human.hands[l.hand].p,f);l.p[n].lerpVectors(l.b0,l.dog.collar,f)}
+    for(let it=0;it<5;it++){
+      for(const l of leashes)for(let j=0;j<n;j++){const i=it&1?n-1-j:j,a=l.p[i],b=l.p[i+1],wa=i?1:0,wb=i<n-1?1:0;
+        _d.subVectors(b,a);const L=_d.length();if(L<=l.rest)continue;_d.multiplyScalar((L-l.rest)/L/(wa+wb));if(wa)a.add(_d);if(wb)b.sub(_d)}
+      if(it%2==0)hit(cols);
+    }
+    for(const l of leashes)for(let i=1;i<n;i++)if(l.p[i].y<.035){l.p[i].y=.035;l.o[i].x+=(l.p[i].x-l.o[i].x)*.3;l.o[i].z+=(l.p[i].z-l.o[i].z)*.3}
+  }
+  for(const c of cols){c.a0.copy(c.a);c.b0.copy(c.b)}
+  for(const l of leashes){l.a0.copy(l.p[0]);l.b0.copy(l.p[n]);let L=0;for(let i=0;i<n;i++)L+=l.p[i].distanceTo(l.p[i+1]);l.stretch=L/TUNE.leash}
+}
+function staticCol(key,p){const a=V(p.x,0,p.z),b=V(p.x,3,p.z);return{key,r:.11,a,b,a0:a.clone(),b0:b.clone(),ca:a.clone(),cb:b.clone()}}
+function hit(cols){
+  const n=TUNE.segs;
+  for(const l of leashes)for(const c of cols){const m=l.bank(c.key);
+    for(let i=0;i<n;i++){const a=l.p[i],b=l.p[i+1];closest(a,b,c.ca,c.cb);const pen=contact(m,i*4,c.r+.03);if(pen<=0)continue;
+      const s=ss.s,wa=i?1:0,wb=i<n-1?1:0,w=(1-s)*(1-s)*wa+s*s*wb;if(w<.01)continue;const q=pen/Math.max(w,.25);
+      if(wa){a.x+=ss.x*q*(1-s);a.y+=ss.y*q*(1-s);a.z+=ss.z*q*(1-s)}if(wb){b.x+=ss.x*q*s;b.y+=ss.y*q*s;b.z+=ss.z*q*s}}}
+  for(let A=0;A<leashes.length;A++)for(let B=A+1;B<leashes.length;B++){
+    const l=leashes[A],m=leashes[B],key=A*16+B;let mem=pairMem.get(key);if(!mem)pairMem.set(key,mem=new Float32Array(n*n*4));
+    for(let i=0;i<n;i++){const a=l.p[i],b=l.p[i+1];for(let j=0;j<n;j++){const c=m.p[j],d=m.p[j+1],k=(i*n+j)*4;
+      if(Math.abs(a.x-c.x)+Math.abs(a.z-c.z)+Math.abs(a.y-c.y)>.8){mem[k+3]=0;continue}
+      closest(a,b,c,d);const pen=contact(mem,k,.062);if(pen<=0)continue;
+      const s=ss.s,t=ss.t,w1=i?1:0,w2=i<n-1?1:0,w3=j?1:0,w4=j<n-1?1:0,w=(1-s)*(1-s)*w1+s*s*w2+(1-t)*(1-t)*w3+t*t*w4;if(w<.01)continue;
+      const q=pen/Math.max(w,.3);_a.set(ss.x*q,ss.y*q,ss.z*q);
+      if(w1)a.addScaledVector(_a,1-s);if(w2)b.addScaledVector(_a,s);if(w3)c.addScaledVector(_a,t-1);if(w4)d.addScaledVector(_a,-t)}}}
+}
+
+/* ── 꼬임 판정: 줄이 축 주위를 몇 도 돌았는지 ─────────────────────── */
+function winding(l,axis){let sum=0,prev=null;for(const p of l.p){const c=axis(p.y),a=Math.atan2(p.z-c.z,p.x-c.x);if(prev!==null)sum+=wrapA(a-prev);prev=a}return sum}
+function judge(l){
+  const out=[];
+  for(const u of humans){const w=[0,1].map(i=>winding(l,y=>u.axis(i,y))),big=w.map(v=>Math.abs(v)>4.1);
+    if(big[0]&&big[1])out.push({k:'body',u,w:w[0]});else if(big[0]||big[1])out.push({k:'leg',u,i:big[0]?0:1,w:w[big[0]?0:1]})}
+  for(const p of poles)if(Math.abs(p.z-l.dog.z)<4){const w=winding(l,()=>p);if(Math.abs(w)>3.6)out.push({k:'pole',w})}
+  for(const m of leashes)if(m!==l){let sum=0,prev=null;for(let i=0;i<l.p.length;i++){const a=Math.atan2(l.p[i].z-m.p[i].z,l.p[i].x-m.p[i].x);if(prev!==null)sum+=wrapA(a-prev);prev=a}if(Math.abs(sum)>4)out.push({k:'rope',m,w:sum})}
+  l.wraps=out}
+
+/* ── 사람 ───────────────────────────────────────────────────────── */
+class Human{
+  constructor(id,x,look){
+    this.id=id;this.x=x;this.z=2;this.h=0;this.bal=1;this.down=0;this.falls=0;this.swapped=false;this.sit=0;
+    this.feet=[-1,1].map(s=>({x:x+s*.17,z:2,y:0,up:false}));
+    this.hands=[-1,1].map(s=>({p:V(x+s*.36,.95,1.85),ox:s*.36,oz:-.15,up:false}));
+    this.cols=['L','R','T'].map(k=>({key:'h'+id+k,r:k=='T'?.17:.085,a:V(),b:V(),a0:V(),b0:V(),ca:V(),cb:V()}));
+    const g=this.g=new T.Group();world.add(g);const [shirt,pants,hair,skin]=look;
+    this.torso=new T.Group();g.add(this.torso);
+    add(this.torso,'cyl',shirt,0,.3,0,.2,.56,.14);add(this.torso,'ico',shirt,0,.54,0,.21,.12,.145);add(this.torso,'cyl',pants,0,.02,0,.18,.16,.135);
+    this.head=new T.Group();this.head.position.y=.8;this.torso.add(this.head);
+    add(this.head,'cyl',skin,0,-.17,0,.06,.14,.06);add(this.head,'ico',skin,0,0,0,.165,.18,.165);
+    add(this.head,'ico',hair,0,.06,.04,.185,.165,.175);if(id%2==0)add(this.head,'ico',hair,0,.17,.14,.09);else add(this.head,'cyl',shirt,0,.16,-.06,.2,.05,.25);
+    for(const s of[-1,1])add(this.head,'ico','#2b2140',s*.06,.0,-.155,.02);
+    this.limb=[...Array(8)].map((_,i)=>add(g,'cyl',i<2?shirt:i<4?skin:pants,0,0,0,.05));
+    this.ends=[0,1,2,3].map(i=>i<2?add(g,'ico',skin,0,0,0,.075):add(g,'ico','#fff',0,0,0,.095,.07,.16));
+    this.mark=add(world,'cone',COL[id],0,2.5,0,.1,.18,.1);this.mark.rotation.x=Math.PI;this.mark.visible=false;
+    this.pose(0);for(const c of this.cols){c.a0.copy(c.a);c.b0.copy(c.b)}}
+  right(){return{x:Math.cos(this.h),z:Math.sin(this.h)}}
+  hip(i){const r=this.right(),s=i?.1:-.1;return V(this.x+r.x*s,.92,this.z+r.z*s)}
+  axis(i,y){const f=this.feet[i],k=clamp((y-f.y)/(.92-f.y),0,1);return{x:f.x+(this.x-f.x)*k,z:f.z+(this.z-f.z)*k}}
+  update(dt,inp){
+    const F=this.feet,down=this.down>0;if(down){this.down-=dt;if(this.down<=0)this.bal=1}
+    F.forEach((f,i)=>{const c=inp[i+2];f.up=c.on&&!down;const o=F[1-i];
+      if(f.up){f.x+=c.x*TUNE.footSpeed*dt;f.z+=c.z*TUNE.footSpeed*dt;
+        let dx=f.x-o.x,dz=f.z-o.z,d=Math.hypot(dx,dz)||.01,t=clamp(d,.2,TUNE.stride);f.x=o.x+dx/d*t;f.z=o.z+dz/d*t}
+      f.y+=((f.up?TUNE.lift:0)-f.y)*Math.min(1,dt*(f.up?13:16));if(!f.up&&f.y<.01)f.y=0;
+      f.x=clamp(f.x,-4,4);f.z=clamp(f.z,Math.max(-TUNE.goal-3,Math.max(...humans.map(u=>u.z))-7),5); // 뒤처진 친구를 두고 가지 못한다
+      
+      for(const p of poles){const dx=f.x-p.x,dz=f.z-p.z,d=Math.hypot(dx,dz);if(d<.26&&d>0){f.x=p.x+dx/d*.26;f.z=p.z+dz/d*.26}}});
+    // 균형: 한 발이면 천천히, 두 발 다 들면 순식간에 무너진다
+    const ups=F.filter(f=>f.up).length;
+    if(!down){this.bal+=ups==2?-dt/.35:ups==1?-dt/TUNE.oneLegTime:dt*1.6;this.bal=Math.min(1,this.bal);if(this.bal<=0)this.fall()}
+    // 몸 방향: 발이 엇갈리면 몸이 따라 돈다
+    const fx=F[1].x-F[0].x,fz=F[1].z-F[0].z,r=this.right(),lat=fx*r.x+fz*r.z,to=wrapA(Math.atan2(fz,fx)-this.h);
+    if(lat<.12)this.h+=clamp(to,-1,1)*Math.min(1,dt*9);
+    const w=F[0].up==F[1].up?.5:F[0].up?.68:.32,k=Math.min(1,dt*12);
+    this.x+=(F[0].x*(1-w)+F[1].x*w-this.x)*k;this.z+=(F[0].z*(1-w)+F[1].z*w-this.z)*k;
+    // 손
+    const both=inp[0].on&&inp[1].on&&!down,rr=this.right();
+    this.hands.forEach((q,i)=>{const s=i?1:-1,bx=rr.x*s*.36+rr.z*.15,bz=rr.z*s*.36-rr.x*.15,c=inp[i];q.up=c.on&&!down;
+      if(both){q.ox+=(s*.06*rr.x-q.ox)*dt*12;q.oz+=(s*.06*rr.z-q.oz)*dt*12}
+      else if(q.up){q.ox+=c.x*TUNE.handSpeed*dt;q.oz+=c.z*TUNE.handSpeed*dt;const d=Math.hypot(q.ox,q.oz);if(d>TUNE.handReach){q.ox*=TUNE.handReach/d;q.oz*=TUNE.handReach/d}}
+      else{q.ox+=(bx-q.ox)*Math.min(1,dt*9);q.oz+=(bz-q.oz)*Math.min(1,dt*9)}
+      const home=Math.hypot(q.ox-bx,q.oz-bz)<.16,y=q.up||!home?TUNE.handUp:.95;
+      q.p.x=this.x+q.ox;q.p.z=this.z+q.oz;q.p.y+=(y-q.p.y)*Math.min(1,dt*(q.up?14:8))});
+    if(both&&!this.swapped&&this.hands[0].p.distanceTo(this.hands[1].p)<.25){this.swapped=true;for(const l of leashes)if(l.human===this)l.hand=1-l.hand;beep(520,.08);say('줄을 바꿔 잡았어요')}
+    if(!both)this.swapped=false;
+    this.pose(dt)}
+  fall(){this.down=1.7;this.falls++;stats.falls++;this.bal=0;beep(140,.3,'sawtooth');say('꽈당!')}
+  tug(dx,dz,f,dt){ // 줄이 당기면 딛고 있는 발이 끌려간다
+    const v=Math.min(1.3,f*7)*dt;for(const q of this.feet)if(!q.up){q.x+=dx*v;q.z+=dz*v}
+    if(this.down<=0&&f>.05){this.bal-=dt*Math.min(.7,f*2.4)*(this.feet.some(q=>q.up)?1.6:1)}}
+  pose(dt){
+    this.sit+=((this.down>.35?1:0)-this.sit)*Math.min(1,dt*10);
+    const r=this.right(),fw=V(r.z,0,-r.x),rt=V(r.x,0,r.z),s=this.sit;
+    for(let i=0;i<2;i++){const c=this.cols[i],f=this.feet[i];c.a.set(f.x,f.y+.05,f.z);c.b.copy(this.hip(i))}
+    this.cols[2].a.set(this.x,.98,this.z);this.cols[2].b.set(this.x,1.64,this.z);
+    const wob=(1-this.bal)*Math.sin(performance.now()/70)*.16*(this.down>0?0:1);
+    this.torso.position.set(this.x-fw.x*.3*s,.95-.72*s,this.z-fw.z*.3*s);this.torso.rotation.set(0,-this.h,wob,'YXZ');this.torso.rotateX(s*.25);
+    this.torso.updateMatrixWorld();this.head.rotation.z=-wob*1.5;
+    for(let i=0;i<2;i++){const sg=i?1:-1;
+      const sh=this.torso.localToWorld(V(sg*.22,.5,0)),hd=this.hands[i].p.clone();if(s>.05)hd.y-=s*.5;
+      const el=joint(sh,hd,.42,.42,rt.clone().multiplyScalar(sg).addScaledVector(fw,-.6).setY(-.3));
+      bone(this.limb[i],sh,el,.055);bone(this.limb[2+i],el,hd,.042);this.ends[i].position.copy(hd);
+      const hp=this.torso.localToWorld(V(sg*.1,-.03,0)),f=this.feet[i],an=V(f.x+fw.x*.45*s,f.y+.09,f.z+fw.z*.45*s);
+      const kn=joint(hp,an,.47,.47,fw.clone().addScaledVector(rt,sg*.35));
+      bone(this.limb[4+i],hp,kn,.075);bone(this.limb[6+i],kn,an,.055);
+      const sh2=this.ends[2+i];sh2.position.set(an.x+fw.x*.05,an.y-.03,an.z+fw.z*.05);sh2.rotation.set(s*1.1,-this.h,0,'YXZ')}
+    this.mark.position.set(this.x,2.45+Math.sin(performance.now()/300)*.05,this.z)}
+}
+
+/* ── 강아지 ─────────────────────────────────────────────────────── */
+const BREED=[
+  {n:'감자',c:'#e2934a',b:'#fff1da',s:1,len:.3,ear:'up',tail:'curl',v:2.1},
+  {n:'솜이',c:'#fffaf0',b:'#fffaf0',s:.74,len:.24,ear:'flop',tail:'puff',v:2.3},
+  {n:'초코',c:'#5b3a2c',b:'#c98a56',s:.72,len:.42,ear:'flop',tail:'thin',v:1.9},
+  {n:'구름',c:'#7d8aa5',b:'#fff',s:1.2,len:.34,ear:'up',tail:'curl',v:2.2}];
+class Dog{
+  constructor(i,human,x){
+    const b=this.b=BREED[i%4];Object.assign(this,{human,x,z:human.z-1.6,vx:0,vz:0,h:0,ph:0,mode:'walk',t:2.5+i*2.5,side:rnd(-.7,.7),happy:0,collar:V()});
+    const g=this.g=new T.Group();world.add(g);g.scale.setScalar(b.s);
+    add(g,'ico',b.c,0,.42,0,.165,.165,b.len+.06);add(g,'ico',b.b,0,.36,-b.len*.7,.13,.14,.13);
+    const h=this.head=new T.Group();h.position.set(0,.62,-b.len-.1);g.add(h);
+    add(h,'ico',b.c,0,0,0,.15,.14,.15);add(h,'ico',b.b,0,-.04,-.13,.075,.06,.1);add(h,'ico','#2b2140',0,-.015,-.225,.028);
+    for(const s of[-1,1]){add(h,'ico','#2b2140',s*.065,.035,-.125,.02);
+      if(b.ear=='up')add(h,'cone',b.c,s*.09,.15,.02,.05,.13,.035);else{const e=add(h,'ico',b.c=='#fffaf0'?'#efd9b8':b.c,s*.15,-.03,.02,.04,.11,.07);e.rotation.z=s*.2}}
+    this.tongue=add(h,'box','#ff7d8e',0,-.1,-.17,.05,.015,.08);
+    this.col=add(g,'cyl','#fff',0,.52,-b.len-.02,.115,.045,.115);this.col.rotation.x=.5;
+    const t=this.tail=new T.Group();t.position.set(0,.5,b.len);g.add(t);
+    if(b.tail=='curl'){add(t,'ico',b.c,0,.1,.03,.06,.13,.06);add(t,'ico',b.b,0,.2,-.04,.055)}else if(b.tail=='puff')add(t,'ico',b.c,0,.08,.03,.09);else{const q=add(t,'cone',b.c,0,.1,.06,.03,.26,.03);q.rotation.x=.5}
+    this.legs=[[-1,-1],[1,-1],[-1,1],[1,1]].map(([sx,sz])=>{const l=new T.Group();l.position.set(sx*.09,.36,sz*b.len*.75);g.add(l);add(l,'cyl',b.c,0,-.14,0,.04,.3,.04);add(l,'ico',b.b,0,-.31,-.015,.05,.045,.06);return l});
+    this.pose(0)}
+  go(mode,t,o){this.mode=mode;this.t=t;Object.assign(this,o)}
+  think(){ // 다음엔 무슨 사고를 칠까
+    const u=this.human,tied=this.leash.wraps.length;
+    if(tied>1)return this.go('walk',rnd(...TUNE.mischief));
+    const near=poles.find(p=>Math.hypot(p.x-this.x,p.z-this.z)<2.6),q=Math.random();
+    const dir=Math.random()<.5?-1:1;
+    if(near&&q<.35)return this.orbit(near,dir,rnd(1,1.4),.55);
+    if(humans.length>1&&q<.55){const o=humans.filter(x=>x!==u);return this.orbit(o[Math.random()*o.length|0],dir,rnd(1,1.5),.85)}
+    const F=u.feet;if(Math.hypot(F[0].x-F[1].x,F[0].z-F[1].z)>.45&&q<.8){const i=Math.random()*2|0;return this.orbit(F[i],dir,1.25,.3)}
+    this.orbit(u,dir,rnd(1.1,1.7),.95)}
+  orbit(c,dir,turns,r){this.go('orbit',9,{c,dir,left:turns*TAU,r});if(Math.random()<.7)bark(this)}
+  update(dt){
+    this.t-=dt;let tx=0,tz=0,sp=this.b.v;const u=this.human;
+    if(this.mode=='walk'){
+      tx=u.x+this.side;tz=u.z-1.9;const s=smells.find(s=>!s.used.has(this)&&Math.hypot(s.x-this.x,s.z-this.z)<2.4);
+      if(s&&!this.leash.wraps.length)this.go('sniff',4,{s});else if(this.t<=0)this.think()}
+    if(this.mode=='sniff'){tx=this.s.x-Math.sign(this.s.x)*.55;tz=this.s.z;if(Math.hypot(tx-this.x,tz-this.z)<.3){this.sn=(this.sn||0)+dt;sp=0;if(this.sn>1.3){this.sn=0;this.s.used.add(this);stats.sniff++;this.happy=1.4;this.go('walk',rnd(1.5,4))}}else if(this.t<=0){this.s.used.add(this);this.go('walk',2)}}
+    if(this.mode=='orbit'){const a=Math.atan2(this.z-this.c.z,this.x-this.c.x);if(this.pa!==undefined)this.left-=Math.max(0,wrapA(a-this.pa)*this.dir);this.pa=a;
+      const b=a+this.dir*.75;tx=this.c.x+Math.cos(b)*this.r;tz=this.c.z+Math.sin(b)*this.r;sp*=1.45;
+      if(this.left<=0||this.t<=0){this.pa=undefined;this.side=rnd(-1,1);this.go('walk',rnd(...TUNE.mischief))}}
+    else this.pa=undefined;
+    if(this.mode=='come'){const h=u.hands[this.leash.hand].p;tx=h.x+(h.x-u.x)*1.2;tz=h.z-.45;sp*=1.3;if(this.t<=0)this.go('walk',rnd(...TUNE.mischief))}
+    const dx=tx-this.x,dz=tz-this.z,d=Math.hypot(dx,dz),v=Math.min(sp,d*3);
+    let wx=d>.08?dx/d*v:0,wz=d>.08?dz/d*v:0;
+    const L=this.leash,st=L.stretch-1;
+    if(st>.01){const a=L.p[TUNE.segs-1],b=this.collar;let px=a.x-b.x,pz=a.z-b.z,l=Math.hypot(px,pz)||1;px/=l;pz/=l;
+      const away=-(wx*px+wz*pz);if(away>0){const k=clamp(st/.05,0,1);wx+=px*away*k;wz+=pz*away*k}
+      const f=Math.min(4,st*26);wx+=px*f;wz+=pz*f}
+    const k=Math.min(1,dt*9);this.vx+=(wx-this.vx)*k;this.vz+=(wz-this.vz)*k;this.x+=this.vx*dt;this.z+=this.vz*dt;
+    const push=(x,z,r)=>{const dx=this.x-x,dz=this.z-z,d=Math.hypot(dx,dz);if(d<r&&d>0){this.x=x+dx/d*r;this.z=z+dz/d*r}};
+    for(const p of poles)push(p.x,p.z,.32);for(const h of humans)for(const f of h.feet)if(f.y<.3)push(f.x,f.z,.21);
+    for(const o of dogs)if(o!==this)push(o.x,o.z,.3);
+    this.x=clamp(this.x,-4.4,4.4);
+    const s=Math.hypot(this.vx,this.vz);if(s>.15){const face=st>.03?Math.atan2(dx,-dz):Math.atan2(this.vx,-this.vz);this.h+=wrapA(face-this.h)*Math.min(1,dt*9)}
+    this.ph+=(st>.03?Math.max(s,1.6):s)*dt*7.5/this.b.s;this.happy=Math.max(0,this.happy-dt);this.sp=st>.03?Math.max(s,1.2):s;this.pose(dt)}
+  pose(){
+    const g=this.g,b=this.b,m=clamp((this.sp||0)/1.6,0,1),now=performance.now()/1000;g.position.set(this.x,Math.abs(Math.sin(this.ph))*.035*m+(this.happy?Math.abs(Math.sin(now*9))*.14:0),this.z);g.rotation.y=-this.h;
+    this.legs.forEach((l,i)=>l.rotation.x=Math.sin(this.ph+(i==0||i==3?0:Math.PI))*.62*m); // 대각선 두 다리가 같이: 속보
+    this.tail.rotation.z=Math.sin(now*(this.happy?26:12))*.5;const sn=this.mode=='sniff'&&this.sn;this.head.position.y=sn?.36+Math.sin(now*14)*.02:.62;this.head.rotation.x=sn?-.5:0;this.tongue.visible=!sn;
+    const l=(b.len+.02)*b.s;this.collar.set(this.x+Math.sin(this.h)*l,.55*b.s,this.z-Math.cos(this.h)*l)}
+}
+
+/* ── 입력 ───────────────────────────────────────────────────────── */
+const down=new Set, touch={x:0,z:0,b:[0,0,0,0]};
+const KB={solo:{d:['KeyW','KeyA','KeyS','KeyD'],b:['KeyU','KeyI','KeyJ','KeyK'],n:['U','I','J','K'],dn:'WASD'},
+  p1:{d:['KeyW','KeyA','KeyS','KeyD'],b:['KeyR','KeyT','KeyF','KeyG'],n:['R','T','F','G'],dn:'WASD'},
+  p2:{d:['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'],b:['KeyO','KeyP','KeyL','Semicolon'],n:['O','P','L',';'],dn:'방향키'}};
+const kbOf=i=>cfg.n==1?KB.solo:[KB.p1,KB.p2][i];
+const pads=()=>{try{return[...navigator.getGamepads()].filter(Boolean)}catch{return[]}};
+function player(i){
+  const o={x:0,z:0,b:[0,0,0,0]},k=kbOf(i);
+  if(k){const h=c=>down.has(c)?1:0;o.z=h(k.d[2])-h(k.d[0]);o.x=h(k.d[3])-h(k.d[1]);k.b.forEach((c,j)=>o.b[j]=h(c))}
+  if(cfg.n==1){o.x+=down.has('ArrowRight')-down.has('ArrowLeft');o.z+=down.has('ArrowDown')-down.has('ArrowUp')}
+  if(i==0){o.x+=touch.x;o.z+=touch.z;touch.b.forEach((v,j)=>o.b[j]|=v)}
+  const g=pads()[cfg.n>2?i-2:i];if(g){const ax=v=>Math.abs(v)>.2?v:0;o.x+=ax(g.axes[0]);o.z+=ax(g.axes[1]);[4,5,6,7].forEach((b,j)=>o.b[j]|=g.buttons[b]?.value>.3?1:0);if(g.buttons[0]?.pressed)call()}
+  const l=Math.hypot(o.x,o.z);if(l>1){o.x/=l;o.z/=l}return o}
+// 플레이어 입력 → 각 사람의 팔다리 넷
+function limbs(){
+  const P=[...Array(cfg.n)].map((_,i)=>player(i)),L=(p,on)=>({on:!!on,x:p.x,z:p.z});
+  if(cfg.mode=='each'||cfg.n==1)return P.map(p=>p.b.map(b=>L(p,b)));
+  if(cfg.n==2)return[P.flatMap((p,i)=>[[i,L(p,p.b[0]|p.b[1])],[i+2,L(p,p.b[2]|p.b[3])]]).sort((a,b)=>a[0]-b[0]).map(v=>v[1])];
+  const any=p=>L(p,p.b.some(Boolean));
+  if(cfg.n==3)return[[L(P[2],P[2].b[0]),L(P[2],P[2].b[1]),any(P[0]),any(P[1])]];
+  return[[any(P[2]),any(P[3]),any(P[0]),any(P[1])]]}
+const role=i=>cfg.mode=='each'||cfg.n==1?'내 몸':cfg.n==2?['왼쪽 팔다리','오른쪽 팔다리'][i]:cfg.n==3?['왼발','오른발','두 손'][i]:['왼발','오른발','왼손','오른손'][i];
+
+/* ── 소리 ───────────────────────────────────────────────────────── */
+let ac;
+function beep(f,t,type='triangle',to=f*1.4){try{if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,ac.currentTime);o.frequency.exponentialRampToValueAtTime(to,ac.currentTime+t);g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+t)}catch{}}
+const bark=d=>{const f=420/d.b.s;beep(f,.09,'square',f*.55);setTimeout(()=>beep(f,.09,'square',f*.55),150)};
+
+/* ── 게임 진행 ─────────────────────────────────────────────────── */
+let humans=[],dogs=[],leashes=[],cfg={n:1,mode:'each',dogs:1},play=false,time=0,stats={},tip='',tipT=0,callT=0,tangle=0,clean=0;
+const LOOK=[['#ffd84d','#31506b','#4a2f27','#f4c49a'],['#ff8fa3','#fff1da','#2b2140','#e8b088'],['#6fc7c0','#5b3a2c','#c9632f','#f4c49a'],['#b58be0','#2b2140','#2b2140','#c98a5e']];
+const say=(s,t=1.6)=>{tip=s;tipT=t};
+function setup(){
+  scene.remove(world);world=new T.Group();scene.add(world);humans=[];dogs=[];leashes=[];pairMem.clear();
+  for(const s of smells)s.used.clear();time=0;stats={falls:0,un:0,sniff:0};tangle=clean=0;tipT=0;callT=0;acc=0;
+  const H=cfg.mode=='each'?cfg.n:1;
+  for(let i=0;i<H;i++){const x=(i-(H-1)/2)*1.35,u=new Human(i,x,LOOK[i]);u.mark.visible=H>1;humans.push(u)}
+  for(const u of humans)for(let k=0;k<cfg.dogs;k++){const hand=cfg.dogs==1?1:k,i=dogs.length,d=new Dog(i,u,u.x+(hand?.45:-.45));dogs.push(d);
+    const l=new Leash(d,u,hand,['#e8433f','#2f6fde','#ffd84d','#8b46c9','#ff7ab0','#1f9e8f','#fff','#2b2140'][i%8]);d.leash=l;d.col.material=mat(l.color);leashes.push(l)}
+  look.set(0,0,2)}
+function call(){if(!play||callT>0)return;callT=5;for(const d of dogs)d.go('come',2.6);beep(900,.25,'sine',1500);say('이리 와!')}
+function regrab(why){for(const l of leashes)l.reset();time+=10;say(why+' +10초',2)}
+function step(dt){
+  time+=dt;callT-=dt;tipT-=dt;const inp=limbs();
+  humans.forEach((u,i)=>u.update(dt,inp[i]));dogs.forEach(d=>d.update(dt));ropes(dt);
+  for(const l of leashes){judge(l);const f=l.stretch-1.03;
+    if(f>0){const a=l.p[0],b=l.p[1],d=Math.hypot(b.x-a.x,b.z-a.z)||1;l.human.tug((b.x-a.x)/d,(b.z-a.z)/d,f,dt)}
+    l.over=l.stretch>1.55?l.over+dt:0;if(l.over>.5){l.reset();time+=10;say('줄이 손에서 빠져서 다시 잡았어요 +10초',2.2)}}
+  const n=leashes.reduce((s,l)=>s+l.wraps.length,0);
+  if(n){tangle+=dt;clean=0}else if(tangle>.6){clean+=dt;if(clean>.35){stats.un++;tangle=0;for(const d of dogs)d.happy=1.2;say('풀었다!');beep(620,.12);setTimeout(()=>beep(930,.2),110)}}else tangle=0;
+  if(humans.every(u=>u.z<-TUNE.goal))finish()}
+const who=u=>humans.length>1?(u.id+1)+'번 ':'';
+function hint(){
+  if(tipT>0)return tip;
+  const lazy=humans.find(u=>u.down<=0&&u.bal<.45);if(lazy)return who(lazy)+'넘어지겠어요! 두 발을 디디세요';
+  for(const l of leashes)for(const w of l.wraps){
+    if(w.k=='leg')return who(w.u)+(w.i?'오른':'왼')+'다리에 걸렸어요. '+(w.i?'오른':'왼')+'발을 들어 줄을 넘으세요';
+    if(w.k=='body')return w.u===l.human?who(w.u)+LIMB[l.hand]+'을 들고 머리 위로 '+(w.w>0?'시계':'반시계')+' 방향으로 돌리세요':who(w.u)+'몸에 '+who(l.human)+'줄이 걸렸어요. '+who(l.human)+'이 한 바퀴 돌아주세요';
+    if(w.k=='pole')return'가로등에 걸렸어요. '+(w.w>0?'시계':'반시계')+' 방향으로 돌아가세요';
+    if(w.k=='rope')return l.human===w.m.human?'두 줄이 꼬였어요. 양손을 같이 들어 줄을 바꿔 잡으세요':'줄끼리 꼬였어요. 서로 자리를 바꾸세요'}
+  if(time<9&&cfg.n<3)return humans[0].z>.6?'발 버튼을 누른 채 방향을 넣고, 놓으면 디뎌요. 왼발 오른발 번갈아!':'';
+  return''}
+function finish(){play=false;const best=cfg.n+cfg.mode+cfg.dogs,t=fmt(time);let rec='';try{const k='leash-best-'+best,o=+localStorage[k]||1e9;if(time<o){localStorage[k]=time;rec=' 새 기록!'}else rec=' 최고 기록 '+fmt(o)+'.'}catch{}
+  $('#msg').textContent=`공원 도착! ${t}.${rec} 줄 풀기 ${stats.un}번, 꽈당 ${stats.falls}번, 냄새 맡기 ${stats.sniff}번.`;$('#go').textContent='한 번 더';show(true);[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.2,'triangle',f),i*120))}
+const fmt=t=>(t/60|0)+':'+String(t%60|0).padStart(2,'0');
+
+/* ── 화면 ───────────────────────────────────────────────────────── */
+const padBox=$('#pads'),stick=$('#stick');
+function drawPads(){
+  padBox.classList.toggle('many',cfg.n>2);
+  padBox.innerHTML=[...Array(cfg.n)].map((_,i)=>{const k=kbOf(i),each=cfg.mode=='each'||cfg.n==1;
+    return`<div class="pad" style="--c:${COL[i]}"><small>${cfg.n>1?i+1+'번 · '+role(i):(matchMedia('(pointer:coarse)').matches?'누른 채 스틱':'누른 채 '+k.dn)}</small>${LIMB.map((n,j)=>`<button type="button" data-p="${i}" data-j="${j}" tabindex="-1">${each?n:n.slice(-1)}<br>${k?k.n[j]:['LB','RB','LT','RT'][j]}</button>`).join('')}${each||!i?'<div class="bal"><i></i></div>':''}</div>`}).join('');
+  padBox.querySelectorAll('[data-p="0"]').forEach(b=>{const j=+b.dataset.j,set=v=>e=>{e.preventDefault();touch.b[j]=v;if(v)try{b.setPointerCapture(e.pointerId)}catch{}};b.onpointerdown=set(1);b.onpointerup=b.onpointercancel=b.onlostpointercapture=set(0);b.oncontextmenu=e=>e.preventDefault()})}
+{const nub=stick.firstElementChild,mv=e=>{const r=stick.getBoundingClientRect();let x=(e.clientX-r.left-66)/50,z=(e.clientY-r.top-66)/50,l=Math.hypot(x,z);if(l>1){x/=l;z/=l}touch.x=x;touch.z=z;nub.style.transform=`translate(${x*38}px,${z*38}px)`},end=()=>{touch.x=touch.z=0;nub.style.transform=''};
+  stick.onpointerdown=e=>{stick.setPointerCapture(e.pointerId);mv(e)};stick.onpointermove=e=>{if(stick.hasPointerCapture(e.pointerId))mv(e)};stick.onpointerup=stick.onpointercancel=end}
+function show(menu){$('#menu').hidden=!menu;$('#top').hidden=menu;padBox.hidden=menu;stick.classList.toggle('live',!menu);down.clear();touch.x=touch.z=0;touch.b.fill(0)}
+function menu(){
+  const seg=(id,opts,key)=>{$(id).innerHTML=opts.map(([v,t])=>`<button type="button" data-v="${v}" aria-pressed="${cfg[key]==v}">${t}</button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{cfg[key]=key=='mode'?b.dataset.v:+b.dataset.v;menu();setup()})};
+  seg('#sP',[[1,'1명'],[2,'2명'],[3,'3명'],[4,'4명']],'n');seg('#sM',[['each','각자 산책'],['one','한 몸 나눠 조종']],'mode');seg('#sD',[[1,'1마리'],[2,'2마리']],'dogs');
+  $('#fM').hidden=cfg.n==1;if(cfg.n==1)cfg.mode='each';
+  $('#keys').innerHTML=[...Array(cfg.n)].map((_,i)=>{const k=kbOf(i);return`<div>${cfg.n>1?i+1+'번 ('+role(i)+'): ':''}${k?`${k.dn} 방향, ${k.n[0]} ${k.n[1]} 손, ${k.n[2]} ${k.n[3]} 발`:'게임패드 필요. 왼쪽 스틱, LB RB 손, LT RT 발'}</div>`}).join('')+'<div>스페이스: 강아지 부르기 · 양손 같이: 줄 바꿔 잡기 · Backspace: 줄 다시 잡기(+10초)</div>'}
+$('#menu form').onsubmit=e=>{e.preventDefault();try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch{}setup();drawPads();show(false);play=true;document.activeElement?.blur()};
+$('#call').onclick=e=>{call();e.target.blur()};
+$('#quit').onclick=()=>{play=false;show(true)};
+addEventListener('keydown',e=>{if(!play)return;if(e.code=='Escape')return $('#quit').click();if(e.metaKey||e.ctrlKey)return;if(e.code=='Space'&&!e.repeat)call();if(e.code=='Backspace'&&!e.repeat)regrab('줄을 다시 잡았어요');down.add(e.code);if(e.code!='Tab')e.preventDefault()});
+addEventListener('keyup',e=>down.delete(e.code));addEventListener('blur',()=>{down.clear();touch.b.fill(0)});
+const look=V();let W=0,H=0,last=0,acc=0;
+const barEl=$('#bar i'),timeEl=$('#time'),hintEl=$('#hint');let hintOld=null;
+function frame(now){
+  requestAnimationFrame(frame);
+  if(innerWidth!=W||innerHeight!=H){W=innerWidth;H=innerHeight;R.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix()}
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(play){acc+=dt;while(acc>=1/60&&play){step(1/60);acc-=1/60}}
+  for(const l of leashes)l.draw();
+  const xs=humans.map(u=>u.x),zs=humans.map(u=>u.z),mid=a=>(Math.min(...a)+Math.max(...a))/2,sp=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...zs)-Math.min(...zs));
+  look.x+=(mid(xs)*.8-look.x)*.08;look.z+=(mid(zs)-look.z)*.08;
+  const far=(play?1:.72)*(1+sp*.13)*(W<H?1.25:1),off=!play&&W>760?-1.35:0;
+  cam.position.set(look.x+off+(play?0:1.4),4.5*far,look.z+5.9*far);cam.lookAt(look.x+off,play?.75:.8,look.z-.9);
+  if(!play&&W<=760)cam.lookAt(look.x,.2,look.z);
+  sun.position.set(look.x-6,11,look.z+5);sun.target.position.set(look.x,0,look.z-1);
+  if(play){barEl.style.width=clamp((2-Math.max(...zs))/(TUNE.goal+2)*100,0,100)+'%';const t=fmt(time);if(timeEl.textContent!=t)timeEl.textContent=t;
+    padBox.querySelectorAll('.pad').forEach((el,i)=>{const p=player(i);el.querySelectorAll('button').forEach((b,j)=>b.classList.toggle('on',!!p.b[j]));const b=el.querySelector('.bal i');if(b)b.style.width=clamp((humans[i]||humans[0]).bal,0,1)*100+'%'})}
+  const h=play?hint():'';if(h!==hintOld){hintOld=h;hintEl.innerHTML='';if(h){const b=document.createElement('b');b.textContent=h;hintEl.append(b)}}
+  R.render(scene,cam)}
+menu();show(true);setup();requestAnimationFrame(frame);
+if(location.hash=='#debug')window.dbg={get s(){return{humans,dogs,leashes,stats,time,play,cfg}},step,down,TUNE,Math};
+}
+</script>
+</body>
+</html>
