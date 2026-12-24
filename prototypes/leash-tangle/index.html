@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>줄줄이 산책</title>
-<meta name="claude:search" content="A playable 3D low-poly dog walking game prototype in Korean. Players drag the joints of a limp ragdoll body with the mouse or one key per limb to crawl along and wriggle out of a physics leash that dogs keep tangling, alone or with 2 to 4 people sharing one body or walking side by side. A limb-dragging ragdoll co-op physics party game in a sunny park.">
+<meta name="claude:search" content="A playable 3D low-poly dog walking game prototype in Korean. Players drag the joints of a wobbly ragdoll body with the mouse or one key per limb to step toward the park and wriggle out of a physics leash that dogs keep tangling, alone or with 2 to 4 people sharing one body or walking side by side. A limb-dragging ragdoll co-op physics party game in a sunny park.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
 <style>
@@ -31,11 +31,11 @@ legend{padding:0;margin-bottom:6px}
 #top{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:10px;align-items:center;pointer-events:none}
 #top>*{background:var(--paper);border-radius:14px;padding:6px 14px;min-height:44px;display:flex;align-items:center}
 #bar{flex:1;max-width:420px;gap:10px}
-#bar span{flex:1;height:12px;border-radius:9px;background:#ecd6a6;overflow:hidden}
+#bar em{font-style:normal;white-space:nowrap}#bar span{flex:1;height:12px;border-radius:9px;background:#ecd6a6;overflow:hidden}
 #bar i{display:block;height:100%;background:var(--red);width:0}
 #top button{pointer-events:auto}#call{margin-left:auto;background:var(--red)!important;color:#fff}
 #pads.many{justify-content:center;gap:8px}#pads.many .pad{width:156px}#pads.many .pad{gap:4px;padding:6px}#pads.many .pad button{min-height:26px;font-size:13px;padding:2px}#pads.many br{display:none}#pads.many~#deep{bottom:150px}
-@media(max-width:480px){#bar{font-size:0;gap:0}#top{gap:6px}#top button{white-space:nowrap;padding:6px 12px}}
+@media(max-width:480px){#bar{font-size:14px}#bar span{display:none}#top{gap:6px}#top button{white-space:nowrap;padding:6px 12px}}
 #hint{position:fixed;top:68px;left:12px;right:12px;text-align:center;pointer-events:none}
 #hint b{display:inline-block;font-weight:400;font-size:20px;background:var(--ink);color:#fff;border-radius:16px;padding:8px 18px}
 #pads{position:fixed;left:12px;right:12px;bottom:12px;display:flex;justify-content:flex-end;gap:14px;flex-wrap:wrap;pointer-events:none}
@@ -49,13 +49,13 @@ legend{padding:0;margin-bottom:6px}
 </style>
 </head>
 <body>
-<div id="top" hidden><div id="bar">공원까지<span><i></i></span></div><div id="time">0:00</div><button id="call">부르기</button><button id="quit">메뉴</button></div>
+<div id="top" hidden><div id="bar"><em>공원까지</em><span><i></i></span></div><div id="time">0:00</div><button id="call">부르기</button><button id="quit">메뉴</button></div>
 <div id="hint"></div>
 <div id="pads"></div>
 <button id="deep" aria-pressed="false" hidden>앞뒤로 끌기</button>
 <div id="menu"><form>
   <h1>줄줄이 산책</h1>
-  <p id="msg">강아지가 줄을 감으면, 힘없는 몸의 관절을 하나씩 끌어서 풀고 공원까지 가세요.</p>
+  <p id="msg">강아지가 줄을 감으면, 흐물흐물한 몸의 관절을 하나씩 끌어서 풀고, 한 발씩 공원까지 가세요.</p>
   <fieldset><legend>사람 수</legend><div class="seg" id="sP"></div></fieldset>
   <fieldset id="fM"><legend>같이 하는 방식</legend><div class="seg" id="sM"></div></fieldset>
   <fieldset><legend>한 사람당 강아지</legend><div class="seg" id="sD"></div></fieldset>
@@ -76,10 +76,10 @@ const TUNE={
   leash:3.0,        // 리드줄 길이(m)
   segs:22,          // 줄 마디 수
   muscle:3.2,       // 관절이 따라오는 속도(m/s)
-  goal:8,           // 공원까지 거리(m)
+  goal:20,          // 공원까지 거리(m)
   mischief:[3,6],   // 사고 치는 간격(초)
 };
-const BODY={1:{firm:.05,calm:.8},2:{firm:.02,calm:.7}}; // firm: 자세를 유지하는 힘, calm: 출렁임이 잦아드는 정도
+const BODY={1:{leg:1.6,two:.14,one:.07,firm:.05,calm:.8},2:{leg:1,two:.09,one:.035,firm:.03,calm:.72}}; // leg: 한 발로 버티는 시간(초), two·one: 두 발·한 발로 섰을 때 균형 보정, firm: 자세를 유지하는 힘, calm: 출렁임이 잦아드는 정도
 const LH=0,RH=1,LF=2,RF=3, LIMB=['왼손','오른손','왼발','오른발','허리'];
 const COL=['#e8433f','#2f6fde','#8b46c9','#e07a00'];
 
@@ -211,9 +211,10 @@ function judge(l){
   for(const m of leashes)if(m!==l){let sum=0,prev=null;for(let i=0;i<l.p.length;i++){const a=Math.atan2(l.p[i].z-m.p[i].z,l.p[i].x-m.p[i].x);if(prev!==null)sum+=wrapA(a-prev);prev=a}if(Math.abs(sum)>4)out.push({k:'rope',m,w:sum})}
   l.wraps=out}
 
-/* ── 사람: 서 있게 도와주는 힘이 전혀 없는 전신 래그돌 ─────────────────
+/* ── 사람: 간신히 서 있는 전신 래그돌 ─────────────────
    P = 플레이어가 만든 자세(몸 기준 좌표). 근육은 몸을 이 자세로 되돌리려 할 뿐이라
-   공중에서 혼자 뜨거나 돌 수 없고, 바닥을 밀거나 당겨야만 움직인다. */
+   공중에서 혼자 뜨거나 돌 수 없고, 바닥을 밀거나 당겨야만 움직인다.
+   서 있을 때(up)만 balance()가 디딘 발 위로 골반을 옮기고 몸을 세워 준다. */
 const HD=0,SH=1,EL=3,HA=5,HP=7,KN=9,AN=11,TO=13,WA=15,NP=16;
 const MASS=[5,7,7,2,2,1.2,1.2,8,8,4,4,2,2,1,1,11],RAD=[.15,.09,.09,.055,.055,.06,.06,.11,.11,.065,.065,.06,.06,.05,.05,.12];
 const GRIP=[.3,.25,.25,.5,.5,.92,.92,.2,.2,.45,.45,.92,.92,.92,.92,.2],SUM=MASS.reduce((a,b)=>a+b);
@@ -225,7 +226,7 @@ const X3=V(1,0,0),Z3=V(0,0,1);
 class Human{
   constructor(id,x,look){
     this.id=id;this.R=new T.Quaternion();this.Q=new T.Quaternion();this.C=V();this.c=V();this.P=[...Array(NP)].map(()=>V());
-    this.act=new Float32Array(NP);this.slip=1;this.stand();this.p=this.P.map(v=>v.clone().add(V(x,1.1,2)));this.o=this.p.map(v=>v.clone());this.len=BONES.map(([a,b])=>this.P[a].distanceTo(this.P[b]));
+    this.act=new Float32Array(NP);this.mode='up';this.mt=0;this.aid=0;this.s=V(x,0,2);this.w=V(x,1.1,2);this.falls=0;this.slip=1;this.stand();this.p=this.P.map(v=>v.clone().add(V(x,1.1,2)));this.o=this.p.map(v=>v.clone());this.f=this.p.map(v=>v.clone());this.len=BONES.map(([a,b])=>this.P[a].distanceTo(this.P[b]));
     this.hands=[0,1].map(i=>({p:this.p[HA+i]}));this.feet=[0,1].map(i=>this.p[AN+i]);
     const C=(k,a,b,r,n,arm)=>({key:'h'+id+k,ia:a,ib:b,r,n,arm,u:this,a:V(),b:V(),a0:V(),b0:V(),ca:V(),cb:V()});
     this.cols=[C('T',7,1,.12,'몸통'),C('t',8,2,.12,'몸통'),C('h',0,15,.1,'어깨'),...[0,1].flatMap(i=>[C('u'+i,SH+i,EL+i,.055,i?'오른팔':'왼팔',i),C('f'+i,EL+i,HA+i,.045,i?'오른팔':'왼팔',i),C('k'+i,HP+i,KN+i,.075,i?'오른다리':'왼다리'),C('s'+i,KN+i,AN+i,.06,i?'오른다리':'왼다리')])];
@@ -260,6 +261,27 @@ class Human{
   local(w){return w.clone().sub(this.c).applyQuaternion(_q.copy(this.R).invert()).add(this.C)}
   pull(j,w,dt){const t=this.local(w),d=t.sub(this.P[j]);d.clampLength(0,TUNE.muscle*dt);this.bend(j,d.add(this.P[j]))}
   push(j,v,dt){this.bend(j,v.clone().applyQuaternion(_q.copy(this.R).invert()).multiplyScalar(TUNE.muscle*.55*dt).add(this.P[j]))}
+  // 서 있기 ─────────────────────────────────────────────
+  balance(dt){
+    const p=this.p,busy=j=>this.act[j]>0,B=BODY[cfg.hard],up=UP.clone().applyQuaternion(this.R),w=p[WA];this.mt+=dt;
+    if(this.mode=='down'){this.aid=0;if(this.mt>1.7)this.rise();return}
+    const foot=[0,1].filter(i=>p[AN+i].y<RAD[AN]+.035||p[TO+i].y<RAD[TO]+.02),st=foot.filter(i=>!busy(AN+i)&&!busy(KN+i)),on=st.length?st:foot;
+    if(this.mode=='rise'){this.aid=.22;this.s.y=0;if(this.mt>1.1&&up.y>.93||this.mt>2.5){this.mode='up';this.mt=0;this.w.copy(w)}return}
+    if(on.length){this.s.set(0,0,0);for(const i of on)this.s.addScaledVector(p[AN+i],1/on.length)}
+    const off=Math.hypot(this.c.x-this.s.x,this.c.z-this.s.z),trip=leashes.some(l=>l.stretch>1.02&&l.wraps.some(q=>q.u===this))&&st.length<2;
+    this.aid=(st.length==2?B.two:st.length==1?B.one:.004)*(trip?.25:1);
+    this.solo=st.length==2?0:(this.solo||0)+dt;const tire=this.solo-B.leg;if(tire>0){this.aid*=Math.max(0,1-tire);this.p[HD].x+=Math.sin(time*9)*.004;this.p[SH].z-=.0016*Math.min(tire,2)} // 한 발로 오래 못 버틴다
+    this.air=on.length?0:(this.air||0)+dt;
+    if(this.mt>.4&&(up.y<.72||off>.52||this.air>.35||w.y<.55))return this.fall();
+    // 골반을 디딘 발 위로 천천히 옮기고, 디딘 다리는 발을 그 자리에 둔 채 굽혔다 편다
+    const k=Math.min(1,dt*4.5);this.w.x+=(this.s.x-this.w.x)*k;this.w.z+=(this.s.z-this.w.z)*k;
+    let h=1.1;for(const i of on){const d=Math.hypot(p[AN+i].x-this.w.x,p[AN+i].z-this.w.z);h=Math.min(h,.265+Math.sqrt(Math.max(.1,.836**2-d*d)))}this.w.y+=(h-this.w.y)*Math.min(1,dt*8);
+    const e=_a.subVectors(this.w,w);if(e.length()>.28)this.w.copy(w).add(e.setLength(.28));
+    const q=_q.setFromUnitVectors(up,UP).multiply(this.R).clone().invert();
+    for(const i of st){const a=this.act[AN+i];this.bend(AN+i,p[AN+i].clone().sub(this.w).applyQuaternion(q));this.act[AN+i]=a}
+    for(const i of[0,1])if(!foot.includes(i)&&!busy(AN+i)&&!busy(KN+i)&&on.length){const t=p[AN+i].clone();t.y=Math.max(.05,t.y-.16);this.bend(AN+i,t.sub(this.w).applyQuaternion(q));this.act[AN+i]=0}} // 놓은 발은 그 자리로 내려와 디딘다
+  fall(){this.mode='down';this.mt=0;this.falls++;stats.falls++;beep(140,.3,'sawtooth');say('꽈당!')}
+  rise(){if(this.mode!='down')return this.stand();this.mode='rise';this.mt=0;for(let i=grabs.length;i--;)if(grabs[i].u===this)grabs.splice(i,1);this.stand();this.act.fill(0);/* s는 넘어지기 직전 디딘 자리: 넘어져서 전진하는 꼼수 방지 */say('영차!',1)}
   // 물리 ────────────────────────────────────────────────
   match(){
     const{p,P,c,C,R}=this;c.set(0,0,0);for(let i=0;i<NP;i++)c.addScaledVector(p[i],MASS[i]/SUM);
@@ -268,16 +290,20 @@ class Human{
     for(let k=0;k<3;k++){const w=V();let s=1e-6;[X3,UP,Z3].forEach((e,n)=>{const r=e.clone().applyQuaternion(R);s+=r.dot(A[n]);w.add(r.cross(A[n]))});w.divideScalar(Math.abs(s));const a=w.length();if(a<1e-5)break;R.premultiply(_q.setFromAxisAngle(w.divideScalar(a),Math.min(a,1))).normalize()}}
   sub(h){ // 힘을 준 손발이 바닥에 닿아 있으면 거기만 꽉 잡고 나머지는 미끄러진다
     let hold=false;for(let i=0;i<NP;i++)if(this.act[i]>0){this.act[i]-=h;if(this.p[i].y<RAD[i]+.02)hold=true}
-    this.slip+=((hold?.12:1)-this.slip)*Math.min(1,h*20);
+    this.slip+=((hold&&this.mode=='down'?.12:1)-this.slip)*Math.min(1,h*20);
     const{p,o,P,C,c,R}=this,B=BODY[cfg.hard],air=Math.exp(-h*.8);
-    for(let i=0;i<NP;i++){const a=p[i],b=o[i],x=a.x,y=a.y,z=a.z;a.x+=(x-b.x)*air;a.y+=(y-b.y)*air-9.8*h*h;a.z+=(z-b.z)*air;b.set(x,y,z)}
-    this.match();for(let i=0;i<NP;i++){_a.subVectors(P[i],C).applyQuaternion(R).add(c).sub(p[i]).multiplyScalar(B.firm);p[i].add(_a);o[i].addScaledVector(_a,B.calm)}
+    for(let i=0;i<NP;i++){const a=p[i],b=o[i],x=a.x,y=a.y,z=a.z;a.x+=(x-b.x)*air;a.y+=(y-b.y)*air-9.8*h*h;a.z+=(z-b.z)*air;b.set(x,y,z);this.f[i].copy(b)}
+    this.match();
+    const G2=_g.copy(R),mv=_b.set(0,0,0);
+    if(this.aid){const u=UP.clone().applyQuaternion(R);if(u.y<-.9)u.x+=.3;G2.premultiply(_q.setFromUnitVectors(u.normalize(),UP));const f=V(0,0,-1).applyQuaternion(G2);G2.premultiply(_q.setFromAxisAngle(UP,Math.atan2(f.x,-f.z)*.12));G2.copy(R.clone().slerp(G2,this.aid));
+      mv.set((this.s.x-c.x)*this.aid,this.mode=='rise'?clamp(.99-c.y,-.3,.3)*.5+.045:0,(this.s.z-c.z)*this.aid)}
+    for(let i=0;i<NP;i++){_a.subVectors(P[i],C).applyQuaternion(G2).add(c).add(mv).sub(p[i]).multiplyScalar(B.firm);p[i].add(_a);o[i].addScaledVector(_a,B.calm)}
     for(let it=0;it<5;it++){
       BONES.forEach(([a,b],k)=>{_d.subVectors(p[b],p[a]);const L=_d.length()||1e-4,w=1/MASS[a],v=1/MASS[b];_d.multiplyScalar((L-this.len[k])/L/(w+v));p[a].addScaledVector(_d,w);p[b].addScaledVector(_d,-v)});
       for(let i=0;i<NP;i++)if(p[i].y<RAD[i])p[i].y=RAD[i]}
     for(const[a,b]of NEAR){const x=p[b].x-p[a].x,y=p[b].y-p[a].y,z=p[b].z-p[a].z,d=x*x+y*y+z*z;if(d<.0081&&d>0){const L=Math.sqrt(d),q=(.09-L)/L*.5;p[a].x-=x*q;p[a].y-=y*q;p[a].z-=z*q;p[b].x+=x*q;p[b].y+=y*q;p[b].z+=z*q}}
     for(let i=0;i<NP;i++){const a=p[i],b=o[i];
-      if(a.y<=RAD[i]+.002){const k=this.act[i]>0?.97:GRIP[i]*this.slip;a.x-=(a.x-b.x)*k;a.z-=(a.z-b.z)*k;b.y=a.y}
+      if(a.y<=RAD[i]+(this.mode=='up'&&i>=AN&&i<WA?.03:.002)){const n=i>=AN&&i<WA?(i-AN)%2:-1,k=n>=0&&this.mode=='up'&&!(this.act[AN+n]>0||this.act[KN+n]>0)?1:this.act[i]>0?(this.mode=='down'?.97:.15):GRIP[i]*this.slip;const f=this.f[i],vx=(a.x-b.x)*(1-k),vz=(a.z-b.z)*(1-k);a.x-=(a.x-f.x)*k;a.z-=(a.z-f.z)*k;b.x=a.x-vx;b.z=a.z-vz;if(a.y<=RAD[i]+.002)b.y=a.y}
       for(const q of poles){const dx=a.x-q.x,dz=a.z-q.z,d=Math.hypot(dx,dz),r=RAD[i]+.07;if(d<r&&d>0){a.x=q.x+dx/d*r;a.z=q.z+dz/d*r}}
       a.x=clamp(a.x,-3.1,3.1);
       for(const u of humans)if(u.id>this.id&&Math.abs(u.x-this.x)<2)for(let j=0;j<NP;j++){_d.subVectors(u.p[j],a);const L=_d.length(),r=(RAD[i]+RAD[j])*.8;if(L<r&&L>0){_d.multiplyScalar((r-L)/L*.5);a.sub(_d);u.p[j].add(_d)}}}}
@@ -291,7 +317,7 @@ class Human{
     this.dots.forEach(d=>{const j=d.userData.j;d.position.copy(p[j]);d.visible=play;const on=grabs.some(g=>g.u===this&&g.j==j)||this.live?.has(j);d.scale.setScalar(on?.07:hover&&hover.u===this&&hover.j==j?.055:.03)});
     this.mark.position.set(p[0].x,p[0].y+.55,p[0].z)}
 }
-const _m=new T.Matrix4();
+const _m=new T.Matrix4(),_g=new T.Quaternion();
 
 /* ── 마우스·손가락으로 관절 잡아끌기 ─────────────────────────────── */
 const grabs=[],ray=new T.Raycaster(),plane=new T.Plane();let hover=null,deep=false;
@@ -401,7 +427,7 @@ const LOOK=[['#ffd84d','#31506b','#4a2f27','#f4c49a'],['#ff8fa3','#fff1da','#2b2
 const say=(s,t=1.6)=>{tip=s;tipT=t};
 function setup(){
   scene.remove(world);world=new T.Group();scene.add(world);humans=[];dogs=[];leashes=[];pairMem.clear();
-  for(const s of smells)s.used.clear();time=0;grabs.length=0;hover=null;stats={un:0,sniff:0};tangle=clean=0;tipT=0;callT=0;acc=0;
+  for(const s of smells)s.used.clear();time=0;grabs.length=0;hover=null;stats={falls:0,un:0,sniff:0};tangle=clean=0;tipT=0;callT=0;acc=0;
   const H=cfg.mode=='each'?cfg.n:1;
   for(let i=0;i<H;i++){const x=(i-(H-1)/2)*1.35,u=new Human(i,x,LOOK[i]);u.mark.visible=H>1;humans.push(u)}
   for(const u of humans)for(let k=0;k<cfg.dogs;k++){const hand=cfg.dogs==1?1:k,i=dogs.length,d=new Dog(i,u,u.x+(hand?.45:-.45));dogs.push(d);
@@ -411,7 +437,7 @@ function call(){if(!play||callT>0)return;callT=5;for(const d of dogs)d.go('come'
 function regrab(why){for(const l of leashes)l.reset();time+=10;say(why+' +10초',2)}
 function step(dt){
   time+=dt;callT-=dt;tipT-=dt;limbs(dt);
-  for(let k=0;k<6;k++)for(const u of humans)u.sub(dt/6);humans.forEach(u=>u.sync());dogs.forEach(d=>d.update(dt));ropes(dt);
+  for(let k=0;k<6;k++)for(const u of humans)u.sub(dt/6);humans.forEach(u=>{u.sync();u.balance(dt)});dogs.forEach(d=>d.update(dt));ropes(dt);
   for(const l of leashes){judge(l);const f=l.stretch-1.03;
     if(f>0){const a=l.p[0],b=l.p[1],d=Math.hypot(b.x-a.x,b.z-a.z)||1;l.human.tug((b.x-a.x)/d,(b.z-a.z)/d,f,dt,l.hand)}
     l.over=l.stretch>1.55?l.over+dt:0;if(l.over>.5){l.reset();time+=10;say('줄이 손에서 빠져서 다시 잡았어요 +10초',2.2)}}
@@ -425,10 +451,12 @@ function hint(){
     if(w.k=='body')return who(w.u)+w.n+'에 '+(w.u===l.human?'':who(l.human))+'줄이 걸렸어요. 그 부위를 줄에서 빼내세요';
     if(w.k=='pole')return'가로등에 걸렸어요. 줄을 넘기거나 강아지를 부르세요';
     if(w.k=='rope')return'줄끼리 꼬였어요. 손을 엇갈려 넘기세요'}
-  if(time<14)return'점을 잡아끌면 관절이 움직이고, 놓으면 그대로 있어요. 손으로 바닥을 당겨 오른쪽 공원으로!';
+  const tired=humans.find(u=>u.mode=='up'&&u.solo>BODY[cfg.hard].leg);if(tired)return who(tired)+'휘청! 얼른 발을 디디세요';
+  if(humans.length==1&&humans[0].mode=='down')return'잠깐만요, 곧 일어나요';
+  if(time<14)return'발에 있는 점을 끌어 한 발씩 내디디세요. 오른쪽 공원까지 가면 성공!';
   return''}
 function finish(){play=false;const best='r'+cfg.hard+cfg.n+cfg.mode+cfg.dogs,t=fmt(time);let rec='';try{const k='leash-best-'+best,o=+localStorage[k]||1e9;if(time<o){localStorage[k]=time;rec=' 새 기록!'}else rec=' 최고 기록 '+fmt(o)+'.'}catch{}
-  $('#msg').textContent=`공원 도착! ${t}.${rec} 줄 풀기 ${stats.un}번, 냄새 맡기 ${stats.sniff}번.`;$('#go').textContent='한 번 더';show(true);[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.2,'triangle',f),i*120))}
+  $('#msg').textContent=`공원 도착! ${t}.${rec} 줄 풀기 ${stats.un}번, 꽈당 ${stats.falls}번, 냄새 맡기 ${stats.sniff}번.`;$('#go').textContent='한 번 더';show(true);[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.2,'triangle',f),i*120))}
 const fmt=t=>(t/60|0)+':'+String(t%60|0).padStart(2,'0');
 
 /* ── 화면 ───────────────────────────────────────────────────────── */
@@ -443,11 +471,11 @@ function menu(){
   const seg=(id,opts,key)=>{$(id).innerHTML=opts.map(([v,t])=>`<button type="button" data-v="${v}" aria-pressed="${cfg[key]==v}">${t}</button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{cfg[key]=key=='mode'?b.dataset.v:+b.dataset.v;menu();setup()})};
   seg('#sP',[[1,'1명'],[2,'2명'],[3,'3명'],[4,'4명']],'n');seg('#sM',[['each','각자 산책'],['one','한 몸 나눠 조종']],'mode');seg('#sD',[[1,'1마리'],[2,'2마리']],'dogs');seg('#sH',[[1,'흐물흐물'],[2,'연체동물']],'hard');
   $('#fM').hidden=cfg.n==1;if(cfg.n==1)cfg.mode='each';
-  $('#keys').innerHTML=[...Array(cfg.n)].map((_,i)=>{const k=kbOf(i);return`<div>${cfg.n>1?i+1+'번 ('+role(i)+'): ':''}${k?`${k.dn} 방향, ${k.n[0]} ${k.n[1]} 손, ${k.n[2]} ${k.n[3]} 발, ${k.n[4]} 허리`:'게임패드 필요. 왼쪽 스틱, LB RB 손, LT RT 발, A 허리'}</div>`}).join('')+'<div>마우스: 몸의 점을 잡아끌기, 오른쪽 버튼이나 Shift로 앞뒤. X: 자세 펴기. 스페이스: 강아지 부르기. Backspace: 줄 다시 잡기(+10초)</div>'}
+  $('#keys').innerHTML=[...Array(cfg.n)].map((_,i)=>{const k=kbOf(i);return`<div>${cfg.n>1?i+1+'번 ('+role(i)+'): ':''}${k?`${k.dn} 방향, ${k.n[0]} ${k.n[1]} 손, ${k.n[2]} ${k.n[3]} 발, ${k.n[4]} 허리`:'게임패드 필요. 왼쪽 스틱, LB RB 손, LT RT 발, A 허리'}</div>`}).join('')+'<div>마우스: 몸의 점을 잡아끌기, 오른쪽 버튼이나 Shift로 앞뒤. X: 일어나기. 스페이스: 강아지 부르기. Backspace: 줄 다시 잡기(+10초)</div>'}
 $('#menu form').onsubmit=e=>{e.preventDefault();try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch{}setup();drawPads();show(false);play=true;document.activeElement?.blur()};
 $('#call').onclick=e=>{call();e.target.blur()};
 $('#quit').onclick=()=>{play=false;show(true)};
-addEventListener('keydown',e=>{if(!play)return;if(e.code=='Escape')return $('#quit').click();if(e.metaKey||e.ctrlKey)return;if(e.code=='Space'&&!e.repeat)call();if(e.code=='KeyX'&&!e.repeat){humans.forEach(u=>u.stand());say('차렷!')}if(e.code=='Backspace'&&!e.repeat)regrab('줄을 다시 잡았어요');down.add(e.code);if(e.code!='Tab')e.preventDefault()});
+addEventListener('keydown',e=>{if(!play)return;if(e.code=='Escape')return $('#quit').click();if(e.metaKey||e.ctrlKey)return;if(e.code=='Space'&&!e.repeat)call();if(e.code=='KeyX'&&!e.repeat){humans.forEach(u=>u.rise())}if(e.code=='Backspace'&&!e.repeat)regrab('줄을 다시 잡았어요');down.add(e.code);if(e.code!='Tab')e.preventDefault()});
 const cv=R.domElement;
 cv.oncontextmenu=e=>e.preventDefault();
 cv.onpointerdown=e=>{if(!play)return;const h=pick(e);if(!h)return;grabs.push({...h,id:e.pointerId,at:ndc(e),deep:e.button==2});try{cv.setPointerCapture(e.pointerId)}catch{}cv.style.cursor='grabbing'};
@@ -468,7 +496,7 @@ function frame(now){
   const far=(play?1:.95)*(1+sp*.12)*(W<H?1.3:1),off=!play&&W>760?-1.5:0;
   const cx=look.x+off*.62,cz=look.z-off*.785;cam.position.set(cx+4.3*far,.6+1.9*far,cz+3.4*far);cam.lookAt(cx,play?.4:.8,cz);
   sun.position.set(look.x-6,11,look.z+5);sun.target.position.set(look.x,0,look.z-1);
-  if(play){barEl.style.width=clamp((2-Math.max(...zs))/(TUNE.goal+2)*100,0,100)+'%';const t=fmt(time);if(timeEl.textContent!=t)timeEl.textContent=t;
+  if(play){barEl.style.width=clamp((2-Math.max(...zs))/(TUNE.goal+2)*100,0,100)+'%';const t=fmt(time);if(timeEl.textContent!=t)timeEl.textContent=t;const m='공원까지 '+Math.max(0,Math.ceil(TUNE.goal+Math.max(...zs)))+'m',em=barEl.parentNode.previousElementSibling;if(em.textContent!=m)em.textContent=m;
     padBox.querySelectorAll('.pad').forEach((el,i)=>{const p=player(i);el.querySelectorAll('button').forEach((b,j)=>b.classList.toggle('on',!!p.b[j]));})}
   const h=play?hint():'';if(h!==hintOld){hintOld=h;hintEl.innerHTML='';if(h){const b=document.createElement('b');b.textContent=h;hintEl.append(b)}}
   R.render(scene,cam)}
